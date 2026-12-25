@@ -62,14 +62,16 @@ public struct NewInstanceSheet: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
+        HStack(spacing: 0) {
             List(SourceTab.allCases, selection: $selectedTab) { tab in
                 Label(tab.rawValue, systemImage: tab.icon)
                     .tag(tab)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(165)
-        } detail: {
+            .frame(width: 170)
+
+            Divider()
+
             VStack(spacing: 0) {
                 headerFields
                 Divider()

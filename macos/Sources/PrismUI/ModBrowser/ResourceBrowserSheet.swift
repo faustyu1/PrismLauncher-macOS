@@ -51,12 +51,16 @@ public struct ResourceBrowserSheet: View {
     }
 
     public var body: some View {
-        NavigationSplitView {
-            sidebarBrowser
-        } detail: {
-            detailPane
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebarBrowser
+                    .frame(width: 325)
+                Divider()
+                detailPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
-        .frame(width: 980, height: 660)
+        .frame(width: 940, height: 620)
         .sheet(isPresented: $showBlockedSheet) {
             BlockedModsSheet(items: blockedMods) {
                 refreshInstalledIDs()
@@ -212,7 +216,7 @@ public struct ResourceBrowserSheet: View {
                 .scrollEdgeEffectStyle(.soft, for: .top)
             }
         }
-        .navigationSplitViewColumnWidth(min: 310, ideal: 340, max: 390)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.45))
     }
 
     // MARK: - Project Detail Pane
