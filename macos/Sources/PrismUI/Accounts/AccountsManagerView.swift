@@ -15,6 +15,8 @@ public struct AccountsManagerView: View {
     @State private var isSlimPreview: Bool = false
     @State private var animateWalk: Bool = true
     @State private var isUploadingSkin: Bool = false
+    @State private var isUpdatingCape: Bool = false
+    @State private var isRefreshingAccount: Bool = false
 
     public init(model: PrismAppModel) {
         self.model = model
@@ -128,7 +130,12 @@ public struct AccountsManagerView: View {
                 }
 
                 if let errorMessage {
-                    Text(errorMessage).font(.caption).foregroundStyle(.red).lineLimit(2)
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(16)
@@ -151,8 +158,17 @@ public struct AccountsManagerView: View {
                                 .buttonStyle(.glass)
                         }
                         if acc.type == .msa {
-                            Button("Refresh") { refresh(acc) }
-                                .buttonStyle(.glass)
+                            Button {
+                                refresh(acc)
+                            } label: {
+                                if isRefreshingAccount {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Text("Refresh")
+                                }
+                            }
+                            .buttonStyle(.glass)
+                            .disabled(isRefreshingAccount)
                         }
                     }
 
@@ -208,13 +224,15 @@ public struct AccountsManagerView: View {
                     }
 
                     if let capes = acc.profile?.capes, !capes.isEmpty, acc.type == .msa {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text("Cape")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             Picker("Cape", selection: Binding(
                                 get: { acc.profile?.cape ?? "" },
                                 set: { newCape in
+                                    let currentCape = acc.profile?.cape ?? ""
+                                    guard newCape != currentCape else { return }
                                     updateCape(for: acc, capeID: newCape.isEmpty ? nil : newCape)
                                 }
                             )) {
@@ -225,6 +243,11 @@ public struct AccountsManagerView: View {
                             }
                             .labelsHidden()
                             .fixedSize()
+                            .disabled(isUpdatingCape)
+
+                            if isUpdatingCape {
+                                ProgressView().controlSize(.small)
+                            }
                             Spacer()
                         }
                     }
@@ -279,7 +302,9 @@ public struct AccountsManagerView: View {
 
     private func refresh(_ account: MinecraftAccount) {
         errorMessage = nil
+        isRefreshingAccount = true
         Task {
+            defer { isRefreshingAccount = false }
             do {
                 let refreshed = try await model.authEngine.refreshAccount(account, fallbackClientID: model.settings.effectiveMSAClientID)
                 try model.accountStore.upsertAccount(refreshed, makeDefaultIfEmpty: false)
@@ -348,7 +373,9 @@ public struct AccountsManagerView: View {
 
     private func updateCape(for account: MinecraftAccount, capeID: String?) {
         errorMessage = nil
+        isUpdatingCape = true
         Task {
+            defer { isUpdatingCape = false }
             do {
                 let (freshAccount, _) = try await withFreshMinecraftToken(for: account) { acc in
                     try await model.authEngine.setActiveCape(mcAccessToken: acc.accessToken, capeID: capeID)

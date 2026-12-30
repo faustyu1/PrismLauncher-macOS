@@ -191,7 +191,11 @@ public actor AuthEngine {
             "RelyingParty": "http://auth.xboxlive.com",
             "TokenType": "JWT"
         ]
-        let xblData = try await postJSON(url: URL(string: "https://user.auth.xboxlive.com/user/authenticate")!, json: xblPayload)
+        let xblData = try await postJSON(
+            url: URL(string: "https://user.auth.xboxlive.com/user/authenticate")!,
+            json: xblPayload,
+            extraHeaders: ["x-xbl-contract-version": "1"]
+        )
         guard let xblObj = try? JSONSerialization.jsonObject(with: xblData) as? [String: Any],
               let xblToken = xblObj["Token"] as? String,
               let displayClaims = xblObj["DisplayClaims"] as? [String: Any],
@@ -213,22 +217,30 @@ public actor AuthEngine {
             "RelyingParty": "rp://api.minecraftservices.com/",
             "TokenType": "JWT"
         ]
-        let xstsData = try await postJSON(url: URL(string: "https://xsts.auth.xboxlive.com/xsts/authorize")!, json: xstsPayload)
+        let xstsData = try await postJSON(
+            url: URL(string: "https://xsts.auth.xboxlive.com/xsts/authorize")!,
+            json: xstsPayload,
+            extraHeaders: ["x-xbl-contract-version": "1"]
+        )
         guard let xstsObj = try? JSONSerialization.jsonObject(with: xstsData) as? [String: Any],
               let xstsToken = xstsObj["Token"] as? String else {
             throw AuthEngineError.invalidResponse("Invalid XSTS authorization response")
         }
         let xrpMC = AccountToken(iat: now, exp: now + 86400, token: xstsToken, extra: ["uhs": .string(uhs)])
 
-        // Step 4: Minecraft Launcher Login
+        // Step 4: Minecraft Launcher Login (matches PrismLauncher's LauncherLoginStep.cpp)
         onStatus?("Logging in to Minecraft Services…")
         let mcLoginPayload: [String: Any] = [
-            "identityToken": "XBL3.0 x=\(uhs);\(xstsToken)"
+            "xtoken": "XBL3.0 x=\(uhs);\(xstsToken)",
+            "platform": "PC_LAUNCHER"
         ]
-        let mcLoginData = try await postJSON(url: URL(string: "https://api.minecraftservices.com/authentication/login_with_xbox")!, json: mcLoginPayload)
+        let mcLoginData = try await postJSON(
+            url: URL(string: "https://api.minecraftservices.com/launcher/login")!,
+            json: mcLoginPayload
+        )
         guard let mcLoginObj = try? JSONSerialization.jsonObject(with: mcLoginData) as? [String: Any],
               let mcAccessToken = mcLoginObj["access_token"] as? String else {
-            throw AuthEngineError.invalidResponse("Invalid Minecraft login_with_xbox response")
+            throw AuthEngineError.invalidResponse("Invalid Minecraft launcher/login response")
         }
         let mcExpiresIn = Int64((mcLoginObj["expires_in"] as? Int) ?? 86400)
         let yggToken = AccountToken(iat: now, exp: now + mcExpiresIn, token: mcAccessToken)
@@ -363,10 +375,22 @@ public actor AuthEngine {
 
     // MARK: - HTTP Helpers
 
+    /// Strict RFC 3986 / `application/x-www-form-urlencoded` encoder.
+    /// Unlike `URLComponents.percentEncodedQuery`, this properly encodes `+`, `/`, `=`, `&`, etc.
+    /// so Microsoft OAuth `refresh_token` values are never corrupted.
+    public static func formEncode(_ params: [String: String]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let encoded = params.keys.sorted().map { key -> String in
+            let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let v = (params[key] ?? "").addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+            return "\(k)=\(v)"
+        }.joined(separator: "&")
+        return Data(encoded.utf8)
+    }
+
     private func formEncoded(_ params: [String: String]) -> Data {
-        var components = URLComponents()
-        components.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        return Data((components.percentEncodedQuery ?? "").utf8)
+        Self.formEncode(params)
     }
 
     private func postFormRaw(url: URL, body: Data) async throws -> (Data, Int) {
@@ -384,22 +408,25 @@ public actor AuthEngine {
     private func postForm(url: URL, body: Data) async throws -> Data {
         let (data, status) = try await postFormRaw(url: url, body: body)
         guard (200...299).contains(status) else {
-            throw AuthEngineError.httpError(status, String(decoding: data, as: UTF8.self))
+            throw AuthEngineError.httpError(status, "\(url.host ?? "")\(url.path): \(String(decoding: data, as: UTF8.self))")
         }
         return data
     }
 
-    private func postJSON(url: URL, json: [String: Any]) async throws -> Data {
+    private func postJSON(url: URL, json: [String: Any], extraHeaders: [String: String] = [:]) async throws -> Data {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue(PrismBuildInfo.userAgent, forHTTPHeaderField: "User-Agent")
+        for (k, v) in extraHeaders {
+            req.setValue(v, forHTTPHeaderField: k)
+        }
         req.httpBody = try JSONSerialization.data(withJSONObject: json)
         let (data, response) = try await session.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
-            throw AuthEngineError.httpError(status, String(decoding: data, as: UTF8.self))
+            throw AuthEngineError.httpError(status, "\(url.host ?? "")\(url.path): \(String(decoding: data, as: UTF8.self))")
         }
         return data
     }
