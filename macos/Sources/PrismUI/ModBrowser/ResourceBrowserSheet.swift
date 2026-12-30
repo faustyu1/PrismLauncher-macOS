@@ -29,7 +29,7 @@ public struct ResourceBrowserSheet: View {
     @State private var versions: [RemoteProjectVersion] = []
     @State private var selectedVersionID: String?
     @State private var installedProjectIDs: Set<String> = []
-    @State private var isSearching: Bool = false
+    @State private var isSearching: Bool = true
     @State private var isLoadingDetails: Bool = false
     @State private var isInstalling: Bool = false
     @State private var installStatus: String = ""
@@ -54,6 +54,7 @@ public struct ResourceBrowserSheet: View {
         HStack(spacing: 0) {
             sidebarBrowser
                 .frame(width: 320)
+                .frame(maxHeight: .infinity, alignment: .top)
             Divider()
             detailPane
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,7 +62,7 @@ public struct ResourceBrowserSheet: View {
         .frame(width: 940, height: 620)
         .sheet(isPresented: $showBlockedSheet) {
             BlockedModsSheet(items: blockedMods) {
-                refreshInstalledIDs()
+                Task { await refreshInstalledIDsAsync() }
                 onInstalled()
             }
         }
@@ -86,8 +87,9 @@ public struct ResourceBrowserSheet: View {
             .padding(18)
         }
         .task {
-            refreshInstalledIDs()
-            await performSearch()
+            async let idsTask: Void = refreshInstalledIDsAsync()
+            async let searchTask: Void = performSearch()
+            _ = await (idsTask, searchTask)
         }
         .onChange(of: provider) { _, _ in
             selectedProject = nil
@@ -155,6 +157,7 @@ public struct ResourceBrowserSheet: View {
                     systemImage: "magnifyingglass",
                     description: Text("Try a different search term.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(results, selection: $selectedProject) { project in
                     HStack(spacing: 10) {
@@ -336,6 +339,7 @@ public struct ResourceBrowserSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ContentUnavailableView("No Description", systemImage: "doc.text", description: Text(project.description))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 ContentUnavailableView(
@@ -343,6 +347,7 @@ public struct ResourceBrowserSheet: View {
                     systemImage: "arrow.down.circle",
                     description: Text("Select a project to view its description and install compatible versions.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             Divider()
@@ -370,9 +375,13 @@ public struct ResourceBrowserSheet: View {
 
     // MARK: - Actions
 
-    private func refreshInstalledIDs() {
-        let local = ResourceScanner.scan(kind: kind, in: instance)
-        installedProjectIDs = Set(local.compactMap(\.remoteProjectID))
+    private func refreshInstalledIDsAsync() async {
+        let k = kind
+        let inst = instance
+        let ids = await Task.detached(priority: .userInitiated) {
+            ResourceScanner.installedProjectIDs(kind: k, in: inst)
+        }.value
+        installedProjectIDs = ids
     }
 
     private func performSearch() async {

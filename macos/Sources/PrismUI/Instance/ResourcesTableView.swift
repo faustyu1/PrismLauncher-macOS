@@ -9,6 +9,7 @@ public struct ResourcesTableView: View {
     public let kind: ResourceKind
 
     @State private var items: [LocalResourceItem] = []
+    @State private var isLoading: Bool = true
     @State private var searchText: String = ""
     @State private var showBrowser: Bool = false
     @State private var isCheckingUpdates: Bool = false
@@ -84,7 +85,10 @@ public struct ResourcesTableView: View {
 
             Divider()
 
-            if filteredItems.isEmpty {
+            if isLoading && items.isEmpty {
+                ProgressView("Loading \(kind.displayName.lowercased())…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if filteredItems.isEmpty {
                 ContentUnavailableView {
                     Label("No \(kind.displayName)", systemImage: "shippingbox")
                 } description: {
@@ -199,11 +203,20 @@ public struct ResourcesTableView: View {
                 reload()
             }
         }
-        .onAppear { reload() }
+        .task(id: "\(instance.id)::\(kind.rawValue)") {
+            await reloadAsync()
+        }
     }
 
     private func reload() {
-        items = ResourceScanner.scan(kind: kind, in: instance)
+        Task { await reloadAsync() }
+    }
+
+    private func reloadAsync() async {
+        isLoading = items.isEmpty
+        let scanned = await ResourceScanner.scanAsync(kind: kind, in: instance)
+        items = scanned
+        isLoading = false
     }
 
     private func checkForUpdates() {

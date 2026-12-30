@@ -364,6 +364,7 @@ private struct WorldsManagementView: View {
                     systemImage: "globe.americas",
                     description: Text("Worlds created in Minecraft appear here for quick launch and backup.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(worlds) { world in
                     HStack(spacing: 12) {
@@ -445,11 +446,18 @@ private struct WorldsManagementView: View {
                 HStack { Text(statusText).font(.caption).foregroundStyle(.secondary); Spacer() }.padding(10)
             }
         }
-        .onAppear { reload() }
+        .task(id: instance.id) { await reloadAsync() }
     }
 
     private func reload() {
-        worlds = MinecraftWorldInfo.scanWorlds(in: instance)
+        Task { await reloadAsync() }
+    }
+
+    private func reloadAsync() async {
+        let inst = instance
+        worlds = await Task.detached(priority: .userInitiated) {
+            MinecraftWorldInfo.scanWorlds(in: inst)
+        }.value
     }
 
     private func backup(_ world: MinecraftWorldInfo) {
@@ -514,6 +522,7 @@ private struct ServersManagementView: View {
                     systemImage: "server.rack",
                     description: Text("Add a server to check live status and join directly.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(servers) { server in
                     HStack(spacing: 12) {
@@ -587,9 +596,13 @@ private struct ServersManagementView: View {
                 }
             }
         }
-        .onAppear {
-            servers = SavedServerEntry.loadServers(from: instance.serversDatURL)
-            for s in servers { pingServer(s) }
+        .task(id: instance.id) {
+            let url = instance.serversDatURL
+            let loaded = await Task.detached(priority: .userInitiated) {
+                SavedServerEntry.loadServers(from: url)
+            }.value
+            servers = loaded
+            for s in loaded { pingServer(s) }
         }
     }
 
@@ -635,6 +648,7 @@ private struct ScreenshotsGalleryView: View {
                     systemImage: "photo.on.rectangle.angled",
                     description: Text("Screenshots taken with F2 in Minecraft appear here.")
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 14)], spacing: 14) {
@@ -695,14 +709,21 @@ private struct ScreenshotsGalleryView: View {
             }
             .padding(18)
         }
-        .onAppear { reload() }
+        .task(id: instance.id) { await reloadAsync() }
     }
 
     private func reload() {
-        let exts: Set<String> = ["png", "jpg", "jpeg", "webp"]
-        files = ((try? FileManager.default.contentsOfDirectory(at: instance.screenshotsDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
-            .filter { exts.contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        Task { await reloadAsync() }
+    }
+
+    private func reloadAsync() async {
+        let dir = instance.screenshotsDir
+        files = await Task.detached(priority: .userInitiated) {
+            let exts: Set<String> = ["png", "jpg", "jpeg", "webp"]
+            return ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+                .filter { exts.contains($0.pathExtension.lowercased()) }
+                .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        }.value
     }
 }
 
@@ -927,34 +948,41 @@ private struct OtherLogsViewer: View {
                 .background(Color(nsColor: .textBackgroundColor))
             }
         }
-        .onAppear { reloadFiles() }
+        .task(id: instance.id) { await reloadFilesAsync() }
         .onChange(of: selectedFile) { _, url in
-            loadContent(url)
+            Task { await loadContentAsync(url) }
         }
     }
 
-    private func reloadFiles() {
-        let fm = FileManager.default
-        var found: [URL] = []
-        for dir in [instance.logsDir, instance.gameRoot.appendingPathComponent("crash-reports")] {
-            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                found.append(contentsOf: items.filter { $0.pathExtension == "log" || $0.pathExtension == "gz" || $0.pathExtension == "txt" })
+    private func reloadFilesAsync() async {
+        let dirs = [instance.logsDir, instance.gameRoot.appendingPathComponent("crash-reports")]
+        let found = await Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            var list: [URL] = []
+            for dir in dirs {
+                if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                    list.append(contentsOf: items.filter { $0.pathExtension == "log" || $0.pathExtension == "gz" || $0.pathExtension == "txt" })
+                }
             }
-        }
-        logFiles = found.sorted { $0.lastPathComponent > $1.lastPathComponent }
-        if selectedFile == nil { selectedFile = logFiles.first }
+            return list.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        }.value
+        logFiles = found
+        if selectedFile == nil { selectedFile = found.first }
     }
 
-    private func loadContent(_ url: URL?) {
+    private func loadContentAsync(_ url: URL?) async {
         uploadedURL = nil
-        guard let url, let raw = try? Data(contentsOf: url) else {
+        guard let url else {
             fileContent = ""
             return
         }
-        if GZipCodec.isGZip(raw), let unzipped = try? GZipCodec.decompress(raw) {
-            fileContent = String(decoding: unzipped, as: UTF8.self)
-        } else {
-            fileContent = String(decoding: raw, as: UTF8.self)
-        }
+        let text = await Task.detached(priority: .userInitiated) {
+            guard let raw = try? Data(contentsOf: url) else { return "" }
+            if GZipCodec.isGZip(raw), let unzipped = try? GZipCodec.decompress(raw) {
+                return String(decoding: unzipped, as: UTF8.self)
+            }
+            return String(decoding: raw, as: UTF8.self)
+        }.value
+        fileContent = text
     }
 }

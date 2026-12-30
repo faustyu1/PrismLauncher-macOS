@@ -1,8 +1,34 @@
 import Foundation
+import zlib
 
 /// Scans instance resource folders (mods, resourcepacks, shaderpacks, datapacks), parses JAR/ZIP metadata,
 /// toggles `.disabled` state, and imports/exports `.mrpack`, CurseForge `.zip`, and Prism `.zip` archives.
 public enum ResourceScanner {
+    private final class MetadataBox: NSObject {
+        let meta: ParsedModMetadata?
+        init(_ meta: ParsedModMetadata?) { self.meta = meta }
+    }
+
+    private nonisolated(unsafe) static let metadataCache: NSCache<NSString, MetadataBox> = {
+        let c = NSCache<NSString, MetadataBox>()
+        c.countLimit = 4096
+        return c
+    }()
+
+    /// Fast O(index) lookup of installed Modrinth/CurseForge project IDs from `.index/*.pw.toml`
+    /// without scanning or opening any `.jar`/`.zip` files.
+    public static func installedProjectIDs(kind: ResourceKind, in instance: MinecraftInstance) -> Set<String> {
+        let dir = kind.targetDirectory(in: instance)
+        let pw = loadPackwizMetadata(in: dir)
+        return Set(pw.values.compactMap(\.projectID))
+    }
+
+    public static func scanAsync(kind: ResourceKind, in instance: MinecraftInstance) async -> [LocalResourceItem] {
+        await Task.detached(priority: .userInitiated) {
+            scan(kind: kind, in: instance)
+        }.value
+    }
+
     public static func scan(kind: ResourceKind, in instance: MinecraftInstance) -> [LocalResourceItem] {
         let dir = kind.targetDirectory(in: instance)
         let fm = FileManager.default
@@ -17,6 +43,7 @@ public enum ResourceScanner {
         let pwMetadata = loadPackwizMetadata(in: dir)
 
         var items: [LocalResourceItem] = []
+        items.reserveCapacity(entries.count)
         for url in entries {
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey])
             let isDir = values?.isDirectory ?? false
@@ -35,9 +62,21 @@ public enum ResourceScanner {
             }
             if !isDir && !validExtensions.contains(ext) { continue }
 
-            let parsedMeta = (!isDir && (ext == "jar" || ext == "zip"))
-                ? parseArchiveMetadata(at: url, kind: kind)
-                : nil
+            let fileSize = Int64(values?.fileSize ?? 0)
+            let modDate = values?.contentModificationDate
+            let parsedMeta: ParsedModMetadata?
+            if !isDir && (ext == "jar" || ext == "zip") {
+                let cacheKey = "\(url.path)|\(fileSize)|\(modDate?.timeIntervalSince1970 ?? 0)|\(kind.rawValue)" as NSString
+                if let cached = metadataCache.object(forKey: cacheKey) {
+                    parsedMeta = cached.meta
+                } else {
+                    let parsed = parseArchiveMetadata(at: url, kind: kind)
+                    metadataCache.setObject(MetadataBox(parsed), forKey: cacheKey)
+                    parsedMeta = parsed
+                }
+            } else {
+                parsedMeta = nil
+            }
             let pw = pwMetadata[baseName]
 
             let displayName = parsedMeta?.name.isEmpty == false
@@ -54,8 +93,8 @@ public enum ResourceScanner {
                 modID: parsedMeta?.modID,
                 kind: kind,
                 isEnabled: !isDisabled,
-                fileSize: Int64(values?.fileSize ?? 0),
-                modifiedDate: values?.contentModificationDate,
+                fileSize: fileSize,
+                modifiedDate: modDate,
                 provider: pw?.provider,
                 remoteProjectID: pw?.projectID,
                 remoteVersionID: pw?.versionID
@@ -144,25 +183,30 @@ public enum ResourceScanner {
 
     public static func parseArchiveMetadata(at url: URL, kind: ResourceKind) -> ParsedModMetadata? {
         if kind == .mod {
-            if let data = extractEntry(named: "fabric.mod.json", fromZip: url),
-               let parsed = parseFabricModJSON(data) {
-                return parsed
+            let candidates = [
+                "fabric.mod.json",
+                "quilt.mod.json",
+                "META-INF/neoforge.mods.toml",
+                "META-INF/mods.toml",
+                "mcmod.info"
+            ]
+            guard let (matchedName, data) = extractFirstEntry(matching: candidates, fromZip: url) else {
+                return nil
             }
-            if let data = extractEntry(named: "quilt.mod.json", fromZip: url),
-               let parsed = parseQuiltModJSON(data) {
-                return parsed
-            }
-            if let data = extractEntry(named: "META-INF/neoforge.mods.toml", fromZip: url)
-                ?? extractEntry(named: "META-INF/mods.toml", fromZip: url),
-               let parsed = parseForgeModsTOML(String(decoding: data, as: UTF8.self)) {
-                return parsed
-            }
-            if let data = extractEntry(named: "mcmod.info", fromZip: url),
-               let parsed = parseMcModInfo(data) {
-                return parsed
+            switch matchedName {
+            case "fabric.mod.json":
+                return parseFabricModJSON(data)
+            case "quilt.mod.json":
+                return parseQuiltModJSON(data)
+            case "META-INF/neoforge.mods.toml", "META-INF/mods.toml":
+                return parseForgeModsTOML(String(decoding: data, as: UTF8.self))
+            case "mcmod.info":
+                return parseMcModInfo(data)
+            default:
+                return nil
             }
         } else {
-            if let data = extractEntry(named: "pack.mcmeta", fromZip: url),
+            if let (_, data) = extractFirstEntry(matching: ["pack.mcmeta"], fromZip: url),
                let parsed = parsePackMcMeta(data) {
                 return parsed
             }
@@ -334,22 +378,177 @@ public enum ResourceScanner {
         return map
     }
 
+    /// Fast in-process ZIP entry extraction using the ZIP Central Directory and zlib (zero subprocesses).
     public static func extractEntry(named entryPath: String, fromZip archiveURL: URL) -> Data? {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        proc.arguments = ["-p", archiveURL.path, entryPath]
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
-        do {
-            try proc.run()
-            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
-            return proc.terminationStatus == 0 && !data.isEmpty ? data : nil
-        } catch {
+        extractFirstEntry(matching: [entryPath], fromZip: archiveURL)?.data
+    }
+
+    /// Reads the ZIP Central Directory once and extracts the highest-priority matching entry in-process.
+    public static func extractFirstEntry(matching candidates: [String], fromZip archiveURL: URL) -> (name: String, data: Data)? {
+        guard !candidates.isEmpty,
+              let handle = try? FileHandle(forReadingFrom: archiveURL) else {
             return nil
         }
+        defer { try? handle.close() }
+
+        guard let fileSize = try? handle.seekToEnd(), fileSize >= 22 else { return nil }
+
+        // 1. Locate End of Central Directory (EOCD) in the last <= 65,557 bytes
+        let tailLen = min(fileSize, 65_557)
+        let tailStart = fileSize - tailLen
+        guard (try? handle.seek(toOffset: tailStart)) != nil,
+              let tailData = try? handle.read(upToCount: Int(tailLen)),
+              tailData.count >= 22 else {
+            return nil
+        }
+
+        let tailBytes = [UInt8](tailData)
+        var eocdPos: Int? = nil
+        var i = tailBytes.count - 22
+        while i >= 0 {
+            if tailBytes[i] == 0x50 && tailBytes[i + 1] == 0x4B && tailBytes[i + 2] == 0x05 && tailBytes[i + 3] == 0x06 {
+                let commentLen = Int(readUInt16LE(tailBytes, i + 20))
+                if i + 22 + commentLen == tailBytes.count {
+                    eocdPos = i
+                    break
+                }
+            }
+            i -= 1
+        }
+        guard let eocd = eocdPos else { return nil }
+
+        let cdSize = UInt64(readUInt32LE(tailBytes, eocd + 12))
+        let cdOffset = UInt64(readUInt32LE(tailBytes, eocd + 16))
+        guard cdSize > 0, cdSize <= 32 * 1024 * 1024, cdOffset + cdSize <= fileSize else { return nil }
+
+        // 2. Read Central Directory in one I/O call
+        guard (try? handle.seek(toOffset: cdOffset)) != nil,
+              let cdData = try? handle.read(upToCount: Int(cdSize)) else {
+            return nil
+        }
+        let cd = [UInt8](cdData)
+        let candidatePriority: [String: Int] = Dictionary(uniqueKeysWithValues: candidates.enumerated().map { ($1, $0) })
+
+        struct MatchedEntry {
+            let priority: Int
+            let name: String
+            let method: UInt16
+            let compressedSize: Int
+            let uncompressedSize: Int
+            let localHeaderOffset: UInt64
+        }
+
+        var best: MatchedEntry? = nil
+        var pos = 0
+        while pos + 46 <= cd.count {
+            guard cd[pos] == 0x50 && cd[pos + 1] == 0x4B && cd[pos + 2] == 0x01 && cd[pos + 3] == 0x02 else { break }
+            let method = readUInt16LE(cd, pos + 10)
+            let compSize = Int(readUInt32LE(cd, pos + 20))
+            let uncompSize = Int(readUInt32LE(cd, pos + 24))
+            let nameLen = Int(readUInt16LE(cd, pos + 28))
+            let extraLen = Int(readUInt16LE(cd, pos + 30))
+            let commentLen = Int(readUInt16LE(cd, pos + 32))
+            let localOffset = UInt64(readUInt32LE(cd, pos + 42))
+
+            let nameStart = pos + 46
+            let nextPos = nameStart + nameLen + extraLen + commentLen
+            guard nextPos <= cd.count else { break }
+
+            if nameLen > 0 && nameLen <= 128, compSize >= 0 && compSize <= 8 * 1024 * 1024 {
+                let entryName = String(decoding: cd[nameStart..<(nameStart + nameLen)], as: UTF8.self)
+                if let prio = candidatePriority[entryName] {
+                    if best == nil || prio < best!.priority {
+                        best = MatchedEntry(
+                            priority: prio,
+                            name: entryName,
+                            method: method,
+                            compressedSize: compSize,
+                            uncompressedSize: uncompSize,
+                            localHeaderOffset: localOffset
+                        )
+                        if prio == 0 { break }
+                    }
+                }
+            }
+            pos = nextPos
+        }
+
+        guard let match = best else { return nil }
+
+        // 3. Read Local File Header and payload
+        guard match.localHeaderOffset + 30 <= fileSize,
+              (try? handle.seek(toOffset: match.localHeaderOffset)) != nil,
+              let lfhData = try? handle.read(upToCount: 30),
+              lfhData.count == 30 else {
+            return nil
+        }
+        let lfh = [UInt8](lfhData)
+        guard lfh[0] == 0x50 && lfh[1] == 0x4B && lfh[2] == 0x03 && lfh[3] == 0x04 else { return nil }
+        let lfhNameLen = UInt64(readUInt16LE(lfh, 26))
+        let lfhExtraLen = UInt64(readUInt16LE(lfh, 28))
+        let dataOffset = match.localHeaderOffset + 30 + lfhNameLen + lfhExtraLen
+        guard dataOffset + UInt64(match.compressedSize) <= fileSize,
+              (try? handle.seek(toOffset: dataOffset)) != nil,
+              let payload = try? handle.read(upToCount: match.compressedSize) else {
+            return nil
+        }
+
+        if match.method == 0 {
+            return payload.isEmpty ? nil : (match.name, payload)
+        } else if match.method == 8 {
+            guard let inflated = inflateRawDeflate(payload, expectedSize: match.uncompressedSize), !inflated.isEmpty else {
+                return nil
+            }
+            return (match.name, inflated)
+        }
+        return nil
+    }
+
+    private static func readUInt16LE(_ b: [UInt8], _ offset: Int) -> UInt16 {
+        UInt16(b[offset]) | (UInt16(b[offset + 1]) << 8)
+    }
+
+    private static func readUInt32LE(_ b: [UInt8], _ offset: Int) -> UInt32 {
+        UInt32(b[offset])
+            | (UInt32(b[offset + 1]) << 8)
+            | (UInt32(b[offset + 2]) << 16)
+            | (UInt32(b[offset + 3]) << 24)
+    }
+
+    private static func inflateRawDeflate(_ data: Data, expectedSize: Int) -> Data? {
+        guard !data.isEmpty else { return Data() }
+        var stream = z_stream()
+        let status = inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard status == Z_OK else { return nil }
+        defer { inflateEnd(&stream) }
+
+        var output = Data()
+        if expectedSize > 0 && expectedSize <= 16 * 1024 * 1024 {
+            output.reserveCapacity(expectedSize)
+        }
+        let chunkSize = 16_384
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+
+        let rc: Int32 = data.withUnsafeBytes { rawInput in
+            guard let basePtr = rawInput.bindMemory(to: Bytef.self).baseAddress else { return Z_DATA_ERROR }
+            stream.next_in = UnsafeMutablePointer<Bytef>(mutating: basePtr)
+            stream.avail_in = uInt(data.count)
+
+            var ret: Int32 = Z_OK
+            repeat {
+                let produced: Int = buffer.withUnsafeMutableBytes { outBuf in
+                    stream.next_out = outBuf.bindMemory(to: Bytef.self).baseAddress
+                    stream.avail_out = uInt(chunkSize)
+                    ret = inflate(&stream, Z_NO_FLUSH)
+                    return chunkSize - Int(stream.avail_out)
+                }
+                if produced > 0 {
+                    output.append(buffer, count: produced)
+                }
+            } while ret == Z_OK
+            return ret
+        }
+        return (rc == Z_STREAM_END || rc == Z_OK) ? output : nil
     }
 }
 
