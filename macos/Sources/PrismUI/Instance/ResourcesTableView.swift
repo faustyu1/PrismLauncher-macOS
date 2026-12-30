@@ -33,18 +33,19 @@ public struct ResourcesTableView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 TextField("Filter \(kind.displayName.lowercased())…", text: $searchText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 260)
+                    .frame(maxWidth: 240)
 
                 Spacer()
 
                 if !updateCandidates.isEmpty {
-                    Button("Update \(updateCandidates.count) Mod(s)") {
+                    Button("Update \(updateCandidates.count)") {
                         applyAllUpdates()
                     }
                     .buttonStyle(.glassProminent)
+                    .fixedSize()
                 }
 
                 Button {
@@ -57,25 +58,29 @@ public struct ResourcesTableView: View {
                     }
                 }
                 .buttonStyle(.glass)
+                .fixedSize()
                 .disabled(isCheckingUpdates || items.isEmpty)
 
                 Button {
                     showBrowser = true
                 } label: {
-                    Label("Download \(kind.displayName)", systemImage: "plus.circle.fill")
+                    Label("Download \(kind.displayName)", systemImage: "plus")
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glass)
+                .fixedSize()
 
                 Button {
                     let dir = kind.targetDirectory(in: instance)
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(dir)
                 } label: {
-                    Label("Open Folder", systemImage: "folder")
+                    Image(systemName: "folder")
                 }
                 .buttonStyle(.glass)
+                .fixedSize()
+                .help("Open \(kind.displayName) Folder")
             }
-            .padding(12)
+            .padding(14)
 
             Divider()
 
@@ -83,7 +88,7 @@ public struct ResourcesTableView: View {
                 ContentUnavailableView {
                     Label("No \(kind.displayName)", systemImage: "shippingbox")
                 } description: {
-                    Text("Download from Modrinth or CurseForge, or drag and drop files directly here.")
+                    Text("Download from Modrinth or CurseForge, or drop files here.")
                 } actions: {
                     Button("Download \(kind.displayName)") { showBrowser = true }
                         .buttonStyle(.glassProminent)
@@ -104,45 +109,65 @@ public struct ResourcesTableView: View {
                             .labelsHidden()
 
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(item.displayName)
-                                        .font(.callout.weight(.semibold))
-                                        .foregroundStyle(item.isEnabled ? .primary : .secondary)
-                                    if !item.version.isEmpty {
-                                        Text(item.version)
-                                            .font(.caption2.monospaced())
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(.quaternary, in: Capsule())
-                                    }
-                                    if let provider = item.provider {
-                                        Text(provider.rawValue)
-                                            .font(.caption2)
-                                            .foregroundStyle(provider == .modrinth ? .green : .orange)
-                                    }
-                                }
+                                Text(item.displayName)
+                                    .font(.callout.weight(.medium))
+                                    .foregroundStyle(item.isEnabled ? .primary : .secondary)
+                                    .lineLimit(1)
                                 Text(item.fileName)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
 
-                            Spacer()
+                            Spacer(minLength: 12)
+
+                            if !item.version.isEmpty {
+                                Text(item.version)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            if let provider = item.provider {
+                                Text(provider.rawValue)
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 72, alignment: .trailing)
+                                    .lineLimit(1)
+                            }
 
                             Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
+                                .frame(width: 60, alignment: .trailing)
+                                .lineLimit(1)
 
-                            Button(role: .destructive) {
+                            Button {
                                 try? ResourceScanner.deleteResource(item)
                                 reload()
                             } label: {
                                 Image(systemName: "trash")
+                                    .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.borderless)
                             .help("Move to Trash")
                         }
                         .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            Button(item.isEnabled ? "Disable" : "Enable") {
+                                _ = try? ResourceScanner.setEnabled(!item.isEnabled, for: item)
+                                reload()
+                            }
+                            Button("Reveal in Finder") {
+                                NSWorkspace.shared.activateFileViewerSelecting([item.fileURL])
+                            }
+                            Divider()
+                            Button("Move to Trash", role: .destructive) {
+                                try? ResourceScanner.deleteResource(item)
+                                reload()
+                            }
+                        }
                     }
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
@@ -154,14 +179,14 @@ public struct ResourcesTableView: View {
                     Text(statusMessage).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
             }
         }
         .overlay {
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .padding(8)
                     .allowsHitTesting(false)
             }
@@ -183,7 +208,7 @@ public struct ResourcesTableView: View {
 
     private func checkForUpdates() {
         isCheckingUpdates = true
-        statusMessage = "Hashing files and checking Modrinth for updates…"
+        statusMessage = "Checking for updates…"
         let currentItems = items
         Task {
             defer { isCheckingUpdates = false }
@@ -201,7 +226,7 @@ public struct ResourcesTableView: View {
                     loader: instance.modLoader
                 )
                 updateCandidates = candidates
-                statusMessage = candidates.isEmpty ? "All \(kind.displayName.lowercased()) are up to date." : "Found \(candidates.count) update(s) available."
+                statusMessage = candidates.isEmpty ? "Up to date." : "\(candidates.count) update(s) available."
             } catch {
                 statusMessage = error.localizedDescription
             }

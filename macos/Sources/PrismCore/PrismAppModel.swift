@@ -39,6 +39,10 @@ public final class PrismAppModel {
 
     public init(paths: PrismPaths = PrismPaths.resolveDefault()) {
         self.paths = paths
+        let demoMode = PrismPaths.isDemoMode() && paths.dataRoot == DemoStorageSeeder.defaultDemoDirectory
+        if demoMode {
+            try? FileManager.default.removeItem(at: paths.dataRoot)
+        }
         try? paths.ensureDirectoriesExist()
         self.settings = AppSettings(paths: paths)
         self.instanceStore = InstanceStore(paths: paths)
@@ -55,6 +59,9 @@ public final class PrismAppModel {
             authEngine: self.authEngine,
             downloadManager: self.downloadManager
         )
+        if demoMode {
+            _ = try? DemoStorageSeeder.seed(into: self)
+        }
     }
 
     public func startupTasks() async {

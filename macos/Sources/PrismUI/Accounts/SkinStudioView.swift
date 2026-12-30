@@ -143,8 +143,9 @@ public struct MinecraftSkin3DView: NSViewRepresentable {
                 faceMaterial(x: 11, y: 0, w: 10, h: 1, in: capeImage)   // -Y bottom
             ]
             let capePivot = SCNNode()
-            capePivot.position = SCNVector3(0, 0.58, -0.23)
-            capePivot.eulerAngles = SCNVector3(-0.14, 0, 0)
+            capePivot.position = SCNVector3(0, 0.58, -0.24)
+            // Positive X rotation tilts the hanging cape (-Y) backward toward -Z, away from the body
+            capePivot.eulerAngles = SCNVector3(0.16, 0, 0)
             let capeNode = SCNNode(geometry: capeGeo)
             capeNode.position = SCNVector3(0, -0.8, 0)
             capePivot.addChildNode(capeNode)

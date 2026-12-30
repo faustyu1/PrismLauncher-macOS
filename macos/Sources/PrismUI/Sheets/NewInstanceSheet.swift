@@ -13,8 +13,8 @@ public struct NewInstanceSheet: View {
         public var icon: String {
             switch self {
             case .custom: return "cube.box"
-            case .modrinth: return "leaf.fill"
-            case .curseForge: return "flame.fill"
+            case .modrinth: return "leaf"
+            case .curseForge: return "flame"
             case .importArchive: return "square.and.arrow.down"
             }
         }
@@ -68,7 +68,7 @@ public struct NewInstanceSheet: View {
                     .tag(tab)
             }
             .listStyle(.sidebar)
-            .frame(width: 170)
+            .frame(width: 165)
 
             Divider()
 
@@ -130,7 +130,7 @@ public struct NewInstanceSheet: View {
         HStack(spacing: 12) {
             TextField("Instance Name", text: $name)
                 .textFieldStyle(.roundedBorder)
-            TextField("Group (optional)", text: $group)
+            TextField("Group", text: $group)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 180)
         }
@@ -149,7 +149,7 @@ public struct NewInstanceSheet: View {
             }
 
             if isLoadingVersions && mcVersions.isEmpty {
-                ProgressView("Loading versions from meta.prismlauncher.org…")
+                ProgressView("Loading versions…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(filteredMCVersions, selection: $selectedMCVersion) { ver in
@@ -161,6 +161,7 @@ public struct NewInstanceSheet: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .contentShape(Rectangle())
                     .tag(ver.version)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -168,7 +169,7 @@ public struct NewInstanceSheet: View {
 
             Divider()
 
-            HStack {
+            HStack(spacing: 12) {
                 Text("Mod Loader")
                     .font(.headline)
                 Picker("Mod Loader", selection: $selectedLoader) {
@@ -181,9 +182,10 @@ public struct NewInstanceSheet: View {
             }
 
             if selectedLoader != .vanilla {
-                HStack {
-                    Text("\(selectedLoader.displayName) Version:")
+                HStack(spacing: 10) {
+                    Text("\(selectedLoader.displayName) Version")
                         .font(.callout)
+                        .foregroundStyle(.secondary)
                     Picker("Loader Version", selection: $selectedLoaderVersion) {
                         ForEach(loaderVersions.prefix(40)) { ver in
                             Text(ver.version + (ver.isRecommended ? " (Recommended)" : "")).tag(ver.version)
@@ -214,28 +216,29 @@ public struct NewInstanceSheet: View {
                         if let img = phase.image {
                             img.resizable().aspectRatio(contentMode: .fill)
                         } else {
-                            Image(systemName: "archivebox.fill").foregroundStyle(.secondary)
+                            Image(systemName: "archivebox").foregroundStyle(.secondary)
                         }
                     }
                     .frame(width: 36, height: 36)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(pack.title).font(.callout.weight(.semibold))
+                        Text(pack.title).font(.callout.weight(.medium)).lineLimit(1)
                         Text(pack.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Spacer()
-                    Text("\(pack.downloads.formatted(.number.notation(.compactName)))")
-                        .font(.caption2)
+                    Text(pack.downloads.formatted(.number.notation(.compactName)))
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
+                .contentShape(Rectangle())
                 .tag(pack)
             }
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             if !packVersions.isEmpty {
-                HStack {
-                    Text("Pack Version:").font(.callout)
+                HStack(spacing: 10) {
+                    Text("Version").font(.callout).foregroundStyle(.secondary)
                     Picker("Pack Version", selection: $selectedPackVersionID) {
                         ForEach(packVersions.prefix(25)) { ver in
                             Text(ver.name).tag(Optional(ver.id))
@@ -249,24 +252,21 @@ public struct NewInstanceSheet: View {
     }
 
     private var importArchiveBody: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "archivebox.fill")
-                .font(.system(size: 42))
-                .foregroundStyle(Color.accentColor)
-            Text("Import Modpack or Instance Archive")
-                .font(.headline)
-            Text("Supports Modrinth (.mrpack), CurseForge (.zip), and Prism/MultiMC instance (.zip) archives.")
-                .font(.caption)
+            Image(systemName: "archivebox")
+                .font(.system(size: 36))
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
+            Text("Import Archive")
+                .font(.headline)
+            Text("Choose a .mrpack or .zip modpack or instance archive.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
 
             if let importPath {
-                Text(importPath.path)
+                Text(importPath.lastPathComponent)
                     .font(.caption.monospaced())
-                    .padding(8)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                    .help(importPath.path)
             }
 
             Button("Choose Archive…") {
@@ -288,7 +288,7 @@ public struct NewInstanceSheet: View {
     }
 
     private var footerBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             if let errorMessage {
                 Text(errorMessage).font(.caption).foregroundStyle(.red).lineLimit(2)
             } else if !progressMessage.isEmpty {
@@ -426,11 +426,11 @@ public struct NewInstanceSheet: View {
         case .modrinth, .curseForge:
             guard let ver = packVersions.first(where: { $0.id == selectedPackVersionID }),
                   let dlURL = ver.downloadURL else {
-                errorMessage = "Selected modpack version has no direct download URL."
+                errorMessage = "Selected version has no direct download URL."
                 return
             }
             isBusy = true
-            progressMessage = "Downloading modpack archive…"
+            progressMessage = "Downloading modpack…"
             Task {
                 do {
                     let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(ver.fileName)

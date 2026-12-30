@@ -16,18 +16,22 @@ public struct SetupWizardView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 6) {
-                Image(systemName: "cube.transparent.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.accentColor)
-                Text("Welcome to Prism Launcher")
-                    .font(.title2.weight(.bold))
-                Text("Native macOS edition with Liquid Glass")
-                    .font(.callout)
+            HStack(spacing: 12) {
+                InstanceArtworkView(
+                    iconKey: "prismlauncher",
+                    loader: .vanilla,
+                    iconsDir: model.paths.iconsDir,
+                    size: 40
+                )
+                Text("Set Up Prism Launcher")
+                    .font(.title2.weight(.semibold))
+                Spacer()
+                Text("\(step + 1) / 3")
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            .padding(.top, 24)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
 
             Divider()
 
@@ -35,7 +39,7 @@ public struct SetupWizardView: View {
                 switch step {
                 case 0: javaStep
                 case 1: accountStep
-                default: appearanceStep
+                default: preferencesStep
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,10 +52,6 @@ public struct SetupWizardView: View {
                     Button("Back") { step -= 1 }
                         .buttonStyle(.glass)
                 }
-                Spacer()
-                Text("Step \(step + 1) of 3")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 Spacer()
                 if step < 2 {
                     Button("Continue") { step += 1 }
@@ -66,7 +66,7 @@ public struct SetupWizardView: View {
             }
             .padding(16)
         }
-        .frame(width: 560, height: 460)
+        .frame(width: 560, height: 440)
         .task {
             if model.detectedJavas.isEmpty {
                 await model.refreshJavaInstallations()
@@ -78,29 +78,34 @@ public struct SetupWizardView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Java Runtime")
                 .font(.headline)
-            Text("Minecraft requires Java 17 or 21 on Apple Silicon Macs.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
 
             if model.isScanningJava {
-                ProgressView("Scanning macOS Java installations…")
+                ProgressView("Scanning Java installations…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.detectedJavas.isEmpty {
-                ContentUnavailableView("No Java Found", systemImage: "cup.and.saucer", description: Text("Download Adoptium Java 21 automatically or install OpenJDK."))
+                ContentUnavailableView(
+                    "No Java Found",
+                    systemImage: "cup.and.saucer",
+                    description: Text("Download Java 21 below to launch Minecraft.")
+                )
             } else {
                 List(model.detectedJavas) { java in
-                    HStack {
+                    HStack(spacing: 10) {
                         Image(systemName: model.settings.javaPath == java.path ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(model.settings.javaPath == java.path ? Color.accentColor : .secondary)
-                        VStack(alignment: .leading) {
-                            Text("Java \(java.version.rawString) (\(java.normalizedArch))")
-                                .font(.callout.weight(.semibold))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Java \(java.version.rawString)")
+                                .font(.callout.weight(.medium))
                             Text(java.path)
                                 .font(.caption2.monospaced())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .truncationMode(.middle)
                         }
                         Spacer()
-                        Text(java.vendor).font(.caption).foregroundStyle(.secondary)
+                        Text("\(java.vendor) (\(java.normalizedArch))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { model.settings.javaPath = java.path }
@@ -108,7 +113,7 @@ public struct SetupWizardView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Button("Rescan") {
                     Task { await model.refreshJavaInstallations() }
                 }
@@ -127,7 +132,10 @@ public struct SetupWizardView: View {
                 .disabled(isDownloadingJava)
 
                 if !javaDownloadStatus.isEmpty {
-                    Text(javaDownloadStatus).font(.caption).foregroundStyle(.secondary)
+                    Text(javaDownloadStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
         }
@@ -137,18 +145,17 @@ public struct SetupWizardView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Account")
                 .font(.headline)
-            Text("You can sign in with a Microsoft account now or add an offline profile for local testing.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
 
             if !model.accountStore.accounts.isEmpty {
-                ForEach(model.accountStore.accounts) { acc in
-                    Label("\(acc.profileName) (\(acc.type.rawValue))", systemImage: "person.crop.circle.badge.checkmark")
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(model.accountStore.accounts) { acc in
+                        Label("\(acc.profileName) (\(acc.type.rawValue))", systemImage: "person.crop.circle")
+                    }
                 }
             }
 
-            HStack {
-                TextField("Offline player name", text: $offlineUsername)
+            HStack(spacing: 8) {
+                TextField("Offline username", text: $offlineUsername)
                     .textFieldStyle(.roundedBorder)
                 Button("Add Offline") {
                     guard !offlineUsername.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -156,23 +163,25 @@ public struct SetupWizardView: View {
                     offlineUsername = ""
                 }
                 .buttonStyle(.glass)
+                .fixedSize()
             }
+            Spacer()
         }
     }
 
-    private var appearanceStep: some View {
+    private var preferencesStep: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("macOS Integration & Liquid Glass")
+            Text("Preferences")
                 .font(.headline)
-            Toggle("Show Prism Launcher in Menu Bar for quick launch", isOn: Binding(
+            Toggle("Show menu bar quick launch", isOn: Binding(
                 get: { model.settings.showMenuBarExtra },
                 set: { model.settings.showMenuBarExtra = $0 }
             ))
-            Toggle("Automatic Java version switching per instance", isOn: Binding(
+            Toggle("Pick compatible Java automatically per version", isOn: Binding(
                 get: { model.settings.automaticJavaSwitch },
                 set: { model.settings.automaticJavaSwitch = $0 }
             ))
-            Toggle("Show Prism Launcher News in sidebar", isOn: Binding(
+            Toggle("Show news in sidebar", isOn: Binding(
                 get: { model.settings.showNews },
                 set: { model.settings.showNews = $0 }
             ))
@@ -182,7 +191,7 @@ public struct SetupWizardView: View {
 
     private func downloadJava21() {
         isDownloadingJava = true
-        javaDownloadStatus = "Fetching Adoptium metadata…"
+        javaDownloadStatus = "Downloading Java 21…"
         Task {
             defer { isDownloadingJava = false }
             let runtimes = await model.javaDownloader.fetchAvailableRuntimes(major: 21, metaClient: model.metaClient)

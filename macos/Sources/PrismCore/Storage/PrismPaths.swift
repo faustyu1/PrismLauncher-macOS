@@ -10,13 +10,17 @@ public struct PrismPaths: Sendable, Equatable {
     }
 
     /// Resolves data directory in priority order:
-    /// 1. `--dir <path>` or `-d <path>` CLI argument
-    /// 2. `PRISMLAUNCHER_DATA_DIR` environment variable
-    /// 3. Default `~/Library/Application Support/PrismLauncher`
+    /// 1. `--demo` CLI flag (isolated `/tmp/prism-swift-demo`, auto-seeded on launch)
+    /// 2. `--dir <path>` or `-d <path>` CLI argument
+    /// 3. `PRISMLAUNCHER_DATA_DIR` environment variable
+    /// 4. Default `~/Library/Application Support/PrismLauncher`
     public static func resolveDefault(
         arguments: [String] = CommandLine.arguments,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> PrismPaths {
+        if isDemoMode(arguments: arguments, environment: environment) {
+            return PrismPaths(dataRoot: DemoStorageSeeder.defaultDemoDirectory)
+        }
         if let dirArg = parseDirArgument(from: arguments) {
             return PrismPaths(dataRoot: URL(fileURLWithPath: (dirArg as NSString).expandingTildeInPath, isDirectory: true))
         }
@@ -26,6 +30,13 @@ public struct PrismPaths: Sendable, Equatable {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return PrismPaths(dataRoot: appSupport.appendingPathComponent("PrismLauncher", isDirectory: true))
+    }
+
+    public static func isDemoMode(
+        arguments: [String] = CommandLine.arguments,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        arguments.contains("--demo") || environment["PRISMLAUNCHER_DEMO"] == "1"
     }
 
     public static func parseDirArgument(from arguments: [String]) -> String? {

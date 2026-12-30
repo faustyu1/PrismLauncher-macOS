@@ -42,25 +42,35 @@ public struct AccountsManagerView: View {
                 List(model.accountStore.accounts, selection: $selectedAccountID) { account in
                     HStack(spacing: 10) {
                         SkinFaceAvatarView(skinData: account.profile?.skin.pngData, size: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(account.profileName).font(.callout.weight(.semibold))
-                            Text(account.type.rawValue).font(.caption2).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(account.profileName)
+                                .font(.callout.weight(.medium))
+                                .lineLimit(1)
+                            Text(account.type.rawValue)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
                         if account.isDefault {
-                            Text("Default")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.16), in: Capsule())
+                            Image(systemName: "checkmark")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .help("Default account")
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
                     .tag(account.id)
                     .contextMenu {
                         Button("Set as Default") { try? model.accountStore.setDefaultAccount(id: account.id) }
                         if account.type == .msa {
                             Button("Refresh Session") { refresh(account) }
+                        }
+                        if !account.profileUUID.isEmpty {
+                            Button("Copy UUID") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(account.profileUUID, forType: .string)
+                            }
                         }
                         Divider()
                         Button("Remove Account", role: .destructive) {
@@ -80,7 +90,7 @@ public struct AccountsManagerView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Microsoft Code:").font(.caption).foregroundStyle(.secondary)
+                                Text("Microsoft Code").font(.caption).foregroundStyle(.secondary)
                                 Text(challenge.userCode).font(.title3.monospaced().weight(.bold)).textSelection(.enabled)
                                 Text(authStatus).font(.caption2).foregroundStyle(.secondary)
                             }
@@ -103,7 +113,7 @@ public struct AccountsManagerView: View {
                     .adaptiveGlass(.regular, in: RoundedRectangle(cornerRadius: 12))
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     TextField("Offline username", text: $offlineName)
                         .textFieldStyle(.roundedBorder)
                     Button("Add Offline") {
@@ -114,24 +124,26 @@ public struct AccountsManagerView: View {
                         offlineName = ""
                     }
                     .buttonStyle(.glass)
+                    .fixedSize()
                 }
 
                 if let errorMessage {
                     Text(errorMessage).font(.caption).foregroundStyle(.red).lineLimit(2)
                 }
             }
-            .padding(14)
+            .padding(16)
             .frame(minWidth: 310, idealWidth: 340)
 
-            // Right: 3D Skin & Cape Studio (Metal / SceneKit)
+            // Right: 3D Skin & Cape Preview
             VStack(spacing: 12) {
                 if let acc = selectedAccount {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(acc.profileName).font(.title3.weight(.bold))
-                            Text(acc.profileUUID.isEmpty ? "Offline" : acc.profileUUID)
-                                .font(.caption2.monospaced())
+                            Text(acc.profileName).font(.title3.weight(.semibold))
+                            Text(acc.type == .msa ? "Microsoft Account" : "Offline Account")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .help(acc.profileUUID.isEmpty ? "Offline profile" : "UUID: \(acc.profileUUID)")
                         }
                         Spacer()
                         if !acc.isDefault {
@@ -154,14 +166,9 @@ public struct AccountsManagerView: View {
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(
-                            LinearGradient(
-                                colors: [Color.accentColor.opacity(0.12), Color.clear],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            in: RoundedRectangle(cornerRadius: 14)
+                            Color(nsColor: .controlBackgroundColor).opacity(0.6),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                         )
-                        .backgroundExtensionEffect()
 
                         GlassEffectContainer(spacing: 10) {
                             HStack(spacing: 12) {
@@ -188,14 +195,13 @@ public struct AccountsManagerView: View {
                                             Label("Upload Skin…", systemImage: "square.and.arrow.up")
                                         }
                                     }
-                                    .buttonStyle(.glassProminent)
-                                    .controlSize(.regular)
+                                    .buttonStyle(.glass)
                                     .fixedSize()
                                     .disabled(isUploadingSkin)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 9)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
                             .adaptiveGlass(.regular, in: Capsule())
                         }
                         .padding(.bottom, 14)
@@ -203,7 +209,9 @@ public struct AccountsManagerView: View {
 
                     if let capes = acc.profile?.capes, !capes.isEmpty, acc.type == .msa {
                         HStack {
-                            Text("Cape:").font(.callout)
+                            Text("Cape")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
                             Picker("Cape", selection: Binding(
                                 get: { acc.profile?.cape ?? "" },
                                 set: { newCape in
@@ -216,13 +224,19 @@ public struct AccountsManagerView: View {
                                 }
                             }
                             .labelsHidden()
+                            .fixedSize()
+                            Spacer()
                         }
                     }
                 } else {
-                    ContentUnavailableView("No Account Selected", systemImage: "person.crop.circle", description: Text("Sign in with Microsoft or add an offline profile to preview skins in 3D."))
+                    ContentUnavailableView(
+                        "No Account Selected",
+                        systemImage: "person.crop.circle",
+                        description: Text("Add a Microsoft or offline account to launch Minecraft and customize skins.")
+                    )
                 }
             }
-            .padding(14)
+            .padding(16)
             .frame(minWidth: 360)
         }
         .onAppear {
@@ -240,7 +254,7 @@ public struct AccountsManagerView: View {
 
     private func startMicrosoftLogin() {
         errorMessage = nil
-        authStatus = "Requesting device code…"
+        authStatus = "Requesting code…"
         authTask = Task {
             do {
                 let challenge = try await model.authEngine.startDeviceCode(clientID: model.settings.effectiveMSAClientID)

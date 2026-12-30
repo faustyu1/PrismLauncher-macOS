@@ -4,35 +4,35 @@ import UniformTypeIdentifiers
 import PrismCore
 
 public enum InstanceWorkspaceTab: String, CaseIterable, Identifiable, Hashable {
-    case console = "Console Log"
-    case versions = "Version & Loaders"
+    case console = "Console"
+    case versions = "Versions"
     case mods = "Mods"
     case resourcePacks = "Resource Packs"
-    case shaderPacks = "Shader Packs"
+    case shaderPacks = "Shaders"
     case dataPacks = "Data Packs"
     case worlds = "Worlds"
     case servers = "Servers"
     case screenshots = "Screenshots"
     case notes = "Notes"
     case settings = "Settings"
-    case otherLogs = "Other Logs"
+    case otherLogs = "Logs"
 
     public var id: String { rawValue }
 
     public var icon: String {
         switch self {
         case .console: return "terminal"
-        case .versions: return "shippingbox.circle"
+        case .versions: return "shippingbox"
         case .mods: return "puzzlepiece.extension"
         case .resourcePacks: return "paintbrush"
-        case .shaderPacks: return "sparkles"
+        case .shaderPacks: return "sun.max"
         case .dataPacks: return "doc.zipper"
         case .worlds: return "globe.americas"
         case .servers: return "server.rack"
         case .screenshots: return "photo.on.rectangle.angled"
         case .notes: return "note.text"
         case .settings: return "gearshape"
-        case .otherLogs: return "doc.text.magnifyingglass"
+        case .otherLogs: return "doc.text"
         }
     }
 }
@@ -41,7 +41,6 @@ public struct InstanceWorkspaceView: View {
     @Bindable public var model: PrismAppModel
     public let instanceID: String
     @State private var selectedTab: InstanceWorkspaceTab? = .mods
-    @State private var exportStatus: String?
 
     public init(model: PrismAppModel, instanceID: String) {
         self.model = model
@@ -63,10 +62,21 @@ public struct InstanceWorkspaceView: View {
                 .navigationSplitViewColumnWidth(min: 185, ideal: 205)
                 .safeAreaInset(edge: .top) {
                     HStack(spacing: 10) {
-                        InstanceArtworkView(iconKey: inst.iconKey, loader: inst.modLoader, iconsDir: model.paths.iconsDir, size: 36)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(inst.name).font(.callout.weight(.semibold)).lineLimit(1)
-                            Text("MC \(inst.minecraftVersion)").font(.caption2).foregroundStyle(.secondary)
+                        InstanceArtworkView(iconKey: inst.iconKey, loader: inst.modLoader, iconsDir: model.paths.iconsDir, size: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(inst.name)
+                                .font(.callout.weight(.semibold))
+                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(inst.minecraftVersion)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                if inst.modLoader != .vanilla {
+                                    Text(inst.modLoader.displayName)
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
                         }
                         Spacer()
                     }
@@ -103,7 +113,8 @@ public struct InstanceWorkspaceView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .navigationTitle("Edit Instance — \(inst.name)")
+            .navigationTitle(inst.name)
+            .navigationSubtitle(selectedTab?.rawValue ?? "Mods")
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
@@ -111,7 +122,7 @@ public struct InstanceWorkspaceView: View {
                     } label: {
                         Label("Export .zip", systemImage: "square.and.arrow.up")
                     }
-                    .help("Export instance as Prism/MultiMC .zip")
+                    .help("Export instance archive")
 
                     Button {
                         NSWorkspace.shared.open(inst.gameRoot)
@@ -124,7 +135,7 @@ public struct InstanceWorkspaceView: View {
                         Button(role: .destructive) {
                             model.kill(instanceID: inst.id)
                         } label: {
-                            Label("Kill", systemImage: "stop.fill")
+                            Label("Stop", systemImage: "stop.fill")
                         }
                         .buttonStyle(.glassProminent)
                         .tint(.red)
@@ -170,14 +181,14 @@ private struct VersionsManagementView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Installed Components (mmc-pack.json)")
+                Text("Components")
                     .font(.headline)
                 Spacer()
                 Button("Install Loader…") {
                     showInstallSheet = true
                     Task { await fetchLoaderVersions() }
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glass)
             }
             .padding(14)
 
@@ -200,29 +211,42 @@ private struct VersionsManagementView: View {
                         .labelsHidden()
                         .disabled(comp.uid == "net.minecraft")
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(comp.displayName).font(.callout.weight(.semibold))
-                            Text(comp.uid).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                        }
+                        Text(comp.displayName)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .help(comp.uid)
+
                         Spacer()
+
                         Text(comp.effectiveVersion)
                             .font(.callout.monospacedDigit())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary, in: Capsule())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
 
                         if comp.uid != "net.minecraft" {
-                            Button(role: .destructive) {
+                            Button {
                                 var updated = instance
                                 updated.packProfile.removeComponent(uid: comp.uid)
                                 try? model.instanceStore.updateInstance(updated)
                             } label: {
                                 Image(systemName: "trash")
+                                    .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.borderless)
+                            .help("Remove component")
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        if comp.uid != "net.minecraft" {
+                            Button("Remove", role: .destructive) {
+                                var updated = instance
+                                updated.packProfile.removeComponent(uid: comp.uid)
+                                try? model.instanceStore.updateInstance(updated)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -232,12 +256,13 @@ private struct VersionsManagementView: View {
                     Text(statusText).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
-                .padding(10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
             }
         }
         .sheet(isPresented: $showInstallSheet) {
             VStack(spacing: 14) {
-                Text("Install / Change Mod Loader").font(.title3.weight(.semibold))
+                Text("Install Mod Loader").font(.title3.weight(.semibold))
                 Picker("Loader", selection: $selectedLoaderToInstall) {
                     ForEach(ModLoaderType.allCases.filter { $0 != .vanilla }) { loader in
                         Text(loader.displayName).tag(loader)
@@ -257,6 +282,7 @@ private struct VersionsManagementView: View {
                             Text("Recommended").font(.caption).foregroundStyle(.green)
                         }
                     }
+                    .contentShape(Rectangle())
                     .tag(v.version)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -294,7 +320,6 @@ private struct VersionsManagementView: View {
     private func applyLoader() {
         guard let uid = selectedLoaderToInstall.metaUID, !chosenVersion.isEmpty else { return }
         var updated = instance
-        // Remove conflicting loaders first
         for other in ModLoaderType.allCases where other != .vanilla && other != selectedLoaderToInstall {
             if let otherUID = other.metaUID {
                 updated.packProfile.removeComponent(uid: otherUID)
@@ -309,7 +334,7 @@ private struct VersionsManagementView: View {
     }
 }
 
-// MARK: - Worlds Tab (NBT)
+// MARK: - Worlds Tab
 
 private struct WorldsManagementView: View {
     @Bindable var model: PrismAppModel
@@ -319,8 +344,8 @@ private struct WorldsManagementView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Saved Worlds (\(worlds.count))").font(.headline)
+            HStack(spacing: 8) {
+                Text("Worlds").font(.headline)
                 Spacer()
                 Button("Refresh") { reload() }.buttonStyle(.glass)
                 Button("Open Saves Folder") {
@@ -329,36 +354,48 @@ private struct WorldsManagementView: View {
                 }
                 .buttonStyle(.glass)
             }
-            .padding(12)
+            .padding(14)
 
             Divider()
 
             if worlds.isEmpty {
-                ContentUnavailableView("No Saved Worlds", systemImage: "globe.americas", description: Text("Launch Minecraft and create a world to manage backups and Quick Play here."))
+                ContentUnavailableView(
+                    "No Worlds",
+                    systemImage: "globe.americas",
+                    description: Text("Worlds created in Minecraft appear here for quick launch and backup.")
+                )
             } else {
                 List(worlds) { world in
                     HStack(spacing: 12) {
                         if let iconURL = world.iconURL, let img = NSImage(contentsOf: iconURL) {
                             Image(nsImage: img)
                                 .resizable()
-                                .frame(width: 44, height: 44)
+                                .frame(width: 40, height: 40)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         } else {
                             RoundedRectangle(cornerRadius: 8)
                                 .fill(.quaternary)
-                                .frame(width: 44, height: 44)
+                                .frame(width: 40, height: 40)
                                 .overlay(Image(systemName: "globe.americas").foregroundStyle(.secondary))
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(world.name).font(.callout.weight(.semibold))
-                            HStack(spacing: 8) {
-                                Text(world.gameMode).font(.caption).foregroundStyle(.secondary)
+                            Text(world.name)
+                                .font(.callout.weight(.medium))
+                                .lineLimit(1)
+                            HStack(spacing: 10) {
+                                Text(world.gameMode)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 if !world.versionName.isEmpty {
-                                    Text("MC \(world.versionName)").font(.caption).foregroundStyle(.secondary)
+                                    Text(world.versionName)
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
                                 }
                                 if let last = world.lastPlayed {
-                                    Text(last.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.tertiary)
+                                    Text(last.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
                                 }
                             }
                         }
@@ -368,28 +405,44 @@ private struct WorldsManagementView: View {
                         Button("Join") {
                             model.launch(instance: instance, target: MinecraftTarget(world: world.folderName))
                         }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.glass)
+                        .fixedSize()
 
                         Button("Backup") {
                             backup(world)
                         }
                         .buttonStyle(.glass)
+                        .fixedSize()
 
-                        Button(role: .destructive) {
+                        Button {
                             try? FileManager.default.trashItem(at: world.folderURL, resultingItemURL: nil)
                             reload()
                         } label: {
                             Image(systemName: "trash")
+                                .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.borderless)
+                        .help("Move to Trash")
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Join World") {
+                            model.launch(instance: instance, target: MinecraftTarget(world: world.folderName))
+                        }
+                        Button("Backup .zip…") { backup(world) }
+                        Divider()
+                        Button("Move to Trash", role: .destructive) {
+                            try? FileManager.default.trashItem(at: world.folderURL, resultingItemURL: nil)
+                            reload()
+                        }
+                    }
                 }
             }
 
             if !statusText.isEmpty {
                 Divider()
-                HStack { Text(statusText).font(.caption).foregroundStyle(.secondary); Spacer() }.padding(8)
+                HStack { Text(statusText).font(.caption).foregroundStyle(.secondary); Spacer() }.padding(10)
             }
         }
         .onAppear { reload() }
@@ -406,7 +459,7 @@ private struct WorldsManagementView: View {
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try MinecraftWorldInfo.backupWorld(world, to: url)
-                statusText = "Backed up \(world.name) to \(url.lastPathComponent)"
+                statusText = "Saved \(url.lastPathComponent)"
             } catch {
                 statusText = error.localizedDescription
             }
@@ -414,7 +467,7 @@ private struct WorldsManagementView: View {
     }
 }
 
-// MARK: - Servers Tab (servers.dat + Live SLP Ping)
+// MARK: - Servers Tab
 
 private struct ServersManagementView: View {
     @Bindable var model: PrismAppModel
@@ -430,8 +483,8 @@ private struct ServersManagementView: View {
             HStack(spacing: 8) {
                 TextField("Server Name", text: $newName)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 160)
-                TextField("Address (e.g. play.example.com)", text: $newIP)
+                    .frame(width: 170)
+                TextField("Address", text: $newIP)
                     .textFieldStyle(.roundedBorder)
                 Button("Add Server") {
                     guard !newIP.trimmingCharacters(in: .whitespaces).isEmpty else { return }
@@ -442,26 +495,37 @@ private struct ServersManagementView: View {
                     newIP = ""
                     pingServer(entry)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glass)
+                .fixedSize()
 
                 Button("Ping All") {
                     for s in servers { pingServer(s) }
                 }
                 .buttonStyle(.glass)
+                .fixedSize()
             }
-            .padding(12)
+            .padding(14)
 
             Divider()
 
             if servers.isEmpty {
-                ContentUnavailableView("No Servers in servers.dat", systemImage: "server.rack", description: Text("Add a multiplayer server above to ping its live status and join directly."))
+                ContentUnavailableView(
+                    "No Servers",
+                    systemImage: "server.rack",
+                    description: Text("Add a server to check live status and join directly.")
+                )
             } else {
                 List(servers) { server in
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(server.name).font(.callout.weight(.semibold))
-                                Text(server.ip).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 8) {
+                                Text(server.name)
+                                    .font(.callout.weight(.medium))
+                                    .lineLimit(1)
+                                Text(server.ip)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
                             if let ping = pingResults[server.id] {
                                 Text(ping.motd.isEmpty ? ping.versionName : ping.motd)
@@ -469,16 +533,19 @@ private struct ServersManagementView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             } else if let err = pingErrors[server.id] {
-                                Text(err).font(.caption).foregroundStyle(.red).lineLimit(1)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
                         }
 
                         Spacer()
 
                         if let ping = pingResults[server.id] {
-                            VStack(alignment: .trailing, spacing: 2) {
+                            VStack(alignment: .trailing, spacing: 1) {
                                 Text("\(ping.onlinePlayers)/\(ping.maxPlayers)")
-                                    .font(.caption.monospacedDigit().weight(.semibold))
+                                    .font(.caption.monospacedDigit().weight(.medium))
                                     .foregroundStyle(.green)
                                 Text("\(ping.latencyMs) ms")
                                     .font(.caption2.monospacedDigit())
@@ -490,17 +557,33 @@ private struct ServersManagementView: View {
                             let hp = server.hostAndPort
                             model.launch(instance: instance, target: MinecraftTarget(address: hp.host, port: hp.port))
                         }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.glass)
+                        .fixedSize()
 
-                        Button(role: .destructive) {
+                        Button {
                             servers.removeAll { $0.id == server.id }
                             try? SavedServerEntry.saveServers(servers, to: instance.serversDatURL)
                         } label: {
                             Image(systemName: "trash")
+                                .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.borderless)
+                        .help("Remove server")
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Join Server") {
+                            let hp = server.hostAndPort
+                            model.launch(instance: instance, target: MinecraftTarget(address: hp.host, port: hp.port))
+                        }
+                        Button("Ping") { pingServer(server) }
+                        Divider()
+                        Button("Remove", role: .destructive) {
+                            servers.removeAll { $0.id == server.id }
+                            try? SavedServerEntry.saveServers(servers, to: instance.serversDatURL)
+                        }
+                    }
                 }
             }
         }
@@ -533,8 +616,8 @@ private struct ScreenshotsGalleryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Screenshots (\(files.count))").font(.headline)
+            HStack(spacing: 8) {
+                Text("Screenshots").font(.headline)
                 Spacer()
                 Button("Refresh") { reload() }.buttonStyle(.glass)
                 Button("Open Folder") {
@@ -543,11 +626,15 @@ private struct ScreenshotsGalleryView: View {
                 }
                 .buttonStyle(.glass)
             }
-            .padding(12)
+            .padding(14)
             Divider()
 
             if files.isEmpty {
-                ContentUnavailableView("No Screenshots", systemImage: "photo.on.rectangle.angled", description: Text("Press F2 in Minecraft to take screenshots."))
+                ContentUnavailableView(
+                    "No Screenshots",
+                    systemImage: "photo.on.rectangle.angled",
+                    description: Text("Screenshots taken with F2 in Minecraft appear here.")
+                )
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 180, maximum: 260), spacing: 14)], spacing: 14) {
@@ -559,10 +646,11 @@ private struct ScreenshotsGalleryView: View {
                                         .aspectRatio(16/9, contentMode: .fill)
                                         .frame(height: 115)
                                         .clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
                                 }
                                 Text(url.lastPathComponent)
                                     .font(.caption2)
+                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
                             .onTapGesture { previewURL = url }
@@ -632,16 +720,16 @@ private struct NotesEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Instance Notes").font(.headline)
+                Text("Notes").font(.headline)
                 Spacer()
-                Button("Save Notes") {
+                Button("Save") {
                     var updated = instance
                     updated.notes = notesText
                     try? model.instanceStore.updateInstance(updated)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glass)
             }
-            .padding(12)
+            .padding(14)
             Divider()
             TextEditor(text: $notesText)
                 .font(.body)
@@ -678,7 +766,7 @@ private struct InstanceSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Java Installation") {
+            Section("Java") {
                 Toggle("Override global Java path", isOn: $overrideJava)
                 if overrideJava {
                     HStack {
@@ -696,15 +784,15 @@ private struct InstanceSettingsView: View {
                 }
             }
 
-            Section("Memory Allocation") {
+            Section("Memory") {
                 Toggle("Override global memory settings", isOn: $overrideMem)
                 if overrideMem {
                     VStack(alignment: .leading) {
-                        Text("Minimum RAM: \(Int(minMem)) MiB")
+                        Text("Minimum RAM: \(Int(minMem)) MiB").font(.callout.monospacedDigit())
                         Slider(value: $minMem, in: 256...max(512, maxMem), step: 128)
                     }
                     VStack(alignment: .leading) {
-                        Text("Maximum RAM: \(Int(maxMem)) MiB")
+                        Text("Maximum RAM: \(Int(maxMem)) MiB").font(.callout.monospacedDigit())
                         Slider(value: $maxMem, in: 512...maxSystemMiB, step: 256)
                     }
                 }
@@ -713,7 +801,7 @@ private struct InstanceSettingsView: View {
             Section("JVM Arguments") {
                 Toggle("Override global JVM arguments", isOn: $overrideArgs)
                 if overrideArgs {
-                    TextField("-XX:+UseG1GC ...", text: $jvmArgs)
+                    TextField("-XX:+UseG1GC", text: $jvmArgs)
                 }
             }
 
@@ -723,13 +811,13 @@ private struct InstanceSettingsView: View {
                     Toggle("Start maximized", isOn: $launchMaximized)
                     HStack {
                         TextField("Width", value: $winWidth, format: .number).frame(width: 100)
-                        Text("×")
+                        Text("×").foregroundStyle(.secondary)
                         TextField("Height", value: $winHeight, format: .number).frame(width: 100)
                     }
                 }
             }
 
-            Section("Wrapper Command") {
+            Section("Commands") {
                 Toggle("Override wrapper command", isOn: $overrideCommands)
                 if overrideCommands {
                     TextField("Wrapper command", text: $wrapperCmd)
@@ -738,11 +826,13 @@ private struct InstanceSettingsView: View {
 
             HStack {
                 if savedBanner {
-                    Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    Label("Saved", systemImage: "checkmark.circle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.green)
                 }
                 Spacer()
-                Button("Save Instance Settings") { save() }
-                    .buttonStyle(.glassProminent)
+                Button("Save Settings") { save() }
+                    .buttonStyle(.glass)
             }
         }
         .formStyle(.grouped)
@@ -785,7 +875,7 @@ private struct InstanceSettingsView: View {
     }
 }
 
-// MARK: - Other Logs Tab (supports .log & .log.gz via zlib)
+// MARK: - Other Logs Tab
 
 private struct OtherLogsViewer: View {
     let instance: MinecraftInstance
@@ -799,13 +889,16 @@ private struct OtherLogsViewer: View {
             List(logFiles, selection: $selectedFile) { file in
                 Text(file.lastPathComponent)
                     .font(.caption.monospaced())
+                    .lineLimit(1)
                     .tag(file)
             }
             .frame(minWidth: 200, maxWidth: 280)
 
             VStack(spacing: 0) {
                 HStack {
-                    Text(selectedFile?.lastPathComponent ?? "Select a log file").font(.headline)
+                    Text(selectedFile?.lastPathComponent ?? "Select a log file")
+                        .font(.headline)
+                        .lineLimit(1)
                     Spacer()
                     if let uploadedURL {
                         Link(uploadedURL.absoluteString, destination: uploadedURL).font(.caption)
@@ -822,14 +915,14 @@ private struct OtherLogsViewer: View {
                     .buttonStyle(.glass)
                     .disabled(fileContent.isEmpty)
                 }
-                .padding(10)
+                .padding(12)
                 Divider()
                 ScrollView {
                     Text(fileContent)
                         .font(.system(size: 11.5, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
+                        .padding(14)
                 }
                 .background(Color(nsColor: .textBackgroundColor))
             }

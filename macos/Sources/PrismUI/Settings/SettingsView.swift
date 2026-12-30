@@ -25,7 +25,7 @@ public struct PrismSettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
 
             appearanceTab
-                .tabItem { Label("Liquid Glass", systemImage: "sparkles") }
+                .tabItem { Label("Appearance", systemImage: "paintbrush") }
 
             AccountsManagerView(model: model)
                 .tabItem { Label("Accounts", systemImage: "person.crop.circle") }
@@ -48,17 +48,19 @@ public struct PrismSettingsView: View {
     private var generalTab: some View {
         Form {
             Section("Data Directory") {
-                LabeledContent("Active Path") {
+                LabeledContent("Location") {
                     Text(model.paths.dataRoot.path)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                HStack {
+                HStack(spacing: 8) {
                     Button("Reveal in Finder") {
                         NSWorkspace.shared.open(model.paths.dataRoot)
                     }
                     .buttonStyle(.glass)
-                    Button("Reload Instances & Settings") {
+                    Button("Reload Data") {
                         model.settings.reload()
                         model.instanceStore.reload()
                         model.accountStore.reload()
@@ -67,16 +69,16 @@ public struct PrismSettingsView: View {
                 }
             }
 
-            Section("Console & Lifecycle") {
+            Section("Console") {
                 Toggle("Show console while game is running", isOn: Binding(
                     get: { model.settings.showConsole },
                     set: { model.settings.showConsole = $0 }
                 ))
-                Toggle("Show console when game crashes", isOn: Binding(
+                Toggle("Show console on crash", isOn: Binding(
                     get: { model.settings.showConsoleOnError },
                     set: { model.settings.showConsoleOnError = $0 }
                 ))
-                Toggle("Close console automatically when game quits cleanly", isOn: Binding(
+                Toggle("Close console when game exits cleanly", isOn: Binding(
                     get: { model.settings.autoCloseConsole },
                     set: { model.settings.autoCloseConsole = $0 }
                 ))
@@ -87,28 +89,22 @@ public struct PrismSettingsView: View {
 
     private var appearanceTab: some View {
         Form {
-            Section("macOS Liquid Glass & Integration") {
-                Toggle("Show Menu Bar Quick Launch Extra", isOn: Binding(
+            Section("Interface") {
+                Toggle("Show menu bar quick launch", isOn: Binding(
                     get: { showMenuBarExtra },
                     set: {
                         showMenuBarExtra = $0
                         model.settings.showMenuBarExtra = $0
                     }
                 ))
-                Toggle("Show Prism Launcher News in Sidebar", isOn: Binding(
+                Toggle("Show news in sidebar", isOn: Binding(
                     get: { model.settings.showNews },
                     set: { model.settings.showNews = $0 }
                 ))
-                Toggle("Enable Cat Pack Artwork", isOn: Binding(
+                Toggle("Enable cat pack artwork", isOn: Binding(
                     get: { model.settings.catPackEnabled },
                     set: { model.settings.catPackEnabled = $0 }
                 ))
-            }
-
-            Section("Accessibility") {
-                Text("Prism Launcher automatically honors macOS System Settings for Reduce Transparency, Reduce Motion, and Light/Dark appearance.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -117,7 +113,7 @@ public struct PrismSettingsView: View {
     private var javaTab: some View {
         Form {
             Section("Java Runtime") {
-                Toggle("Automatically pick compatible Java per Minecraft version", isOn: Binding(
+                Toggle("Pick compatible Java automatically per version", isOn: Binding(
                     get: { model.settings.automaticJavaSwitch },
                     set: { model.settings.automaticJavaSwitch = $0 }
                 ))
@@ -125,55 +121,68 @@ public struct PrismSettingsView: View {
                     get: { model.settings.javaPath },
                     set: { model.settings.javaPath = $0 }
                 ))
-                HStack {
-                    Button("Auto-Detect macOS JDKs") {
+                HStack(spacing: 8) {
+                    Button("Scan System") {
                         Task { await model.refreshJavaInstallations() }
                     }
                     .buttonStyle(.glass)
 
-                    Menu("Download Managed JDK") {
-                        Button("Download Java 21 (Adoptium)") { downloadJava(major: 21) }
-                        Button("Download Java 17 (Adoptium)") { downloadJava(major: 17) }
-                        Button("Download Java 8 (Azul/Adoptium)") { downloadJava(major: 8) }
+                    Menu("Download JDK") {
+                        Button("Java 21 (Adoptium)") { downloadJava(major: 21) }
+                        Button("Java 17 (Adoptium)") { downloadJava(major: 17) }
+                        Button("Java 8 (Adoptium)") { downloadJava(major: 8) }
                     }
                     .disabled(isDownloadingJava)
 
                     if !javaDownloadStatus.isEmpty {
-                        Text(javaDownloadStatus).font(.caption).foregroundStyle(.secondary)
+                        Text(javaDownloadStatus)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
                 }
 
                 if !model.detectedJavas.isEmpty {
                     ForEach(model.detectedJavas) { j in
-                        HStack {
+                        HStack(spacing: 10) {
                             Image(systemName: model.settings.javaPath == j.path ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(model.settings.javaPath == j.path ? Color.accentColor : .secondary)
-                            Text("Java \(j.version.rawString) · \(j.vendor) (\(j.normalizedArch))")
-                                .font(.callout)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Java \(j.version.rawString)")
+                                    .font(.callout.weight(.medium))
+                                Text("\(j.vendor) (\(j.normalizedArch))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Button("Use") { model.settings.javaPath = j.path }
                                 .buttonStyle(.glass)
                         }
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.settings.javaPath = j.path }
                     }
                 }
             }
 
-            Section("Default Memory Allocation") {
-                VStack(alignment: .leading) {
+            Section("Memory") {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Minimum RAM: \(model.settings.minMemAlloc) MiB")
+                        .font(.callout.monospacedDigit())
                     Slider(value: Binding(
                         get: { Double(model.settings.minMemAlloc) },
                         set: { model.settings.minMemAlloc = Int($0) }
                     ), in: 256...max(512, Double(model.settings.maxMemAlloc)), step: 128)
                 }
-                VStack(alignment: .leading) {
-                    Text("Maximum RAM: \(model.settings.maxMemAlloc) MiB (System RAM: \(Int(maxSystemMiB)) MiB)")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Maximum RAM: \(model.settings.maxMemAlloc) MiB")
+                        .font(.callout.monospacedDigit())
+                        .help("System RAM: \(Int(maxSystemMiB)) MiB")
                     Slider(value: Binding(
                         get: { Double(model.settings.maxMemAlloc) },
                         set: { model.settings.maxMemAlloc = Int($0) }
                     ), in: 512...maxSystemMiB, step: 256)
                 }
-                TextField("Global JVM Arguments", text: Binding(
+                TextField("JVM Arguments", text: Binding(
                     get: { model.settings.jvmArgs },
                     set: { model.settings.jvmArgs = $0 }
                 ))
@@ -184,7 +193,7 @@ public struct PrismSettingsView: View {
 
     private var minecraftTab: some View {
         Form {
-            Section("Default Game Window") {
+            Section("Game Window") {
                 Toggle("Start maximized", isOn: Binding(
                     get: { model.settings.launchMaximized },
                     set: { model.settings.launchMaximized = $0 }
@@ -195,6 +204,7 @@ public struct PrismSettingsView: View {
                         set: { model.settings.minecraftWinWidth = $0 }
                     ), format: .number).frame(width: 100)
                     Text("×")
+                        .foregroundStyle(.secondary)
                     TextField("Height", value: Binding(
                         get: { model.settings.minecraftWinHeight },
                         set: { model.settings.minecraftWinHeight = $0 }
@@ -202,7 +212,7 @@ public struct PrismSettingsView: View {
                 }
             }
 
-            Section("macOS Native Libraries") {
+            Section("Native Libraries") {
                 Toggle("Use custom libglfw.dylib", isOn: Binding(
                     get: { model.settings.useNativeGLFW },
                     set: { model.settings.useNativeGLFW = $0 }
@@ -225,7 +235,7 @@ public struct PrismSettingsView: View {
                 }
             }
 
-            Section("Custom Commands") {
+            Section("Commands") {
                 TextField("Wrapper Command", text: Binding(
                     get: { model.settings.wrapperCommand },
                     set: { model.settings.wrapperCommand = $0 }
@@ -243,8 +253,8 @@ public struct PrismSettingsView: View {
                     set: { model.settings.concurrentDownloads = $0 }
                 ), in: 1...24)
             }
-            Section("API Keys (Optional Overrides)") {
-                SecureField("CurseForge API Key override", text: Binding(
+            Section("API Keys") {
+                SecureField("CurseForge API Key", text: Binding(
                     get: { model.settings.customCurseForgeAPIKey },
                     set: { model.settings.customCurseForgeAPIKey = $0 }
                 ))
@@ -252,7 +262,7 @@ public struct PrismSettingsView: View {
                     get: { model.settings.customModrinthToken },
                     set: { model.settings.customModrinthToken = $0 }
                 ))
-                TextField("Microsoft MSA Client ID override", text: Binding(
+                TextField("Microsoft Client ID", text: Binding(
                     get: { model.settings.customMSAClientID },
                     set: { model.settings.customMSAClientID = $0 }
                 ))
@@ -263,13 +273,13 @@ public struct PrismSettingsView: View {
 
     private var updatesTab: some View {
         Form {
-            Section("Prism Launcher Updates (Appcast)") {
-                LabeledContent("Installed Version", value: "\(PrismBuildInfo.version) (macOS SwiftUI)")
-                Toggle("Automatically check for updates", isOn: Binding(
+            Section("Updates") {
+                LabeledContent("Version", value: PrismBuildInfo.version)
+                Toggle("Check for updates automatically", isOn: Binding(
                     get: { model.settings.autoCheckUpdates },
                     set: { model.settings.autoCheckUpdates = $0 }
                 ))
-                HStack {
+                HStack(spacing: 10) {
                     Button {
                         checkUpdates()
                     } label: {
@@ -296,16 +306,16 @@ public struct PrismSettingsView: View {
 
     private func checkUpdates() {
         isCheckingUpdate = true
-        updateStatus = "Checking prismlauncher.org appcast…"
+        updateStatus = "Checking…"
         Task {
             defer { isCheckingUpdate = false }
             do {
                 if let rel = try await AppcastUpdater.checkForUpdates() {
                     availableUpdate = rel
-                    updateStatus = "Version \(rel.version) is available!"
+                    updateStatus = "Version \(rel.version) is available."
                 } else {
                     availableUpdate = nil
-                    updateStatus = "You are up to date."
+                    updateStatus = "Up to date."
                 }
             } catch {
                 updateStatus = error.localizedDescription
@@ -315,12 +325,12 @@ public struct PrismSettingsView: View {
 
     private func downloadJava(major: Int) {
         isDownloadingJava = true
-        javaDownloadStatus = "Fetching Java \(major)…"
+        javaDownloadStatus = "Downloading Java \(major)…"
         Task {
             defer { isDownloadingJava = false }
             let runtimes = await model.javaDownloader.fetchAvailableRuntimes(major: major, metaClient: model.metaClient)
             guard let first = runtimes.first else {
-                javaDownloadStatus = "No Java \(major) build available."
+                javaDownloadStatus = "No Java \(major) build found."
                 return
             }
             do {

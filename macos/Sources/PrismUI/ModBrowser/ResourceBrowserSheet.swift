@@ -51,14 +51,12 @@ public struct ResourceBrowserSheet: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                sidebarBrowser
-                    .frame(width: 325)
-                Divider()
-                detailPane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+        HStack(spacing: 0) {
+            sidebarBrowser
+                .frame(width: 320)
+            Divider()
+            detailPane
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 940, height: 620)
         .sheet(isPresented: $showBlockedSheet) {
@@ -111,7 +109,7 @@ public struct ResourceBrowserSheet: View {
 
     private var sidebarBrowser: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Picker("Provider", selection: $provider) {
                     ForEach(ModPlatformProvider.allCases) { p in
                         Text(p.rawValue).tag(p)
@@ -120,33 +118,19 @@ public struct ResourceBrowserSheet: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
 
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search \(kind.displayName.lowercased())…", text: $searchQuery)
-                        .textFieldStyle(.plain)
-                        .onSubmit { Task { await performSearch() } }
-                    if !searchQuery.isEmpty {
-                        Button {
-                            searchQuery = ""
-                            Task { await performSearch() }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+                TextField("Search \(kind.displayName.lowercased())…", text: $searchQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { Task { await performSearch() } }
 
-                HStack {
-                    Text("MC \(instance.minecraftVersion) · \(instance.modLoader.displayName)")
-                        .font(.caption2)
+                HStack(spacing: 8) {
+                    Text(instance.minecraftVersion)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if instance.modLoader != .vanilla {
+                        Text(instance.modLoader.displayName)
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                     Spacer()
                     Picker("Sort", selection: $sortOption) {
                         ForEach(SortOption.allCases) { s in
@@ -158,7 +142,7 @@ public struct ResourceBrowserSheet: View {
                     .fixedSize()
                 }
             }
-            .padding(12)
+            .padding(14)
 
             Divider()
 
@@ -166,7 +150,11 @@ public struct ResourceBrowserSheet: View {
                 ProgressView("Searching \(provider.rawValue)…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if results.isEmpty {
-                ContentUnavailableView("No Results", systemImage: "magnifyingglass", description: Text("Try a different search term."))
+                ContentUnavailableView(
+                    "No Results",
+                    systemImage: "magnifyingglass",
+                    description: Text("Try a different search term.")
+                )
             } else {
                 List(results, selection: $selectedProject) { project in
                     HStack(spacing: 10) {
@@ -176,21 +164,22 @@ public struct ResourceBrowserSheet: View {
                             } else {
                                 RoundedRectangle(cornerRadius: 8)
                                     .fill(.quaternary)
-                                    .overlay(Image(systemName: "shippingbox.fill").foregroundStyle(.secondary))
+                                    .overlay(Image(systemName: "shippingbox").foregroundStyle(.secondary))
                             }
                         }
-                        .frame(width: 40, height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: 38, height: 38)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {
                                 Text(project.title)
-                                    .font(.callout.weight(.semibold))
+                                    .font(.callout.weight(.medium))
                                     .lineLimit(1)
                                 if installedProjectIDs.contains(project.id) {
                                     Image(systemName: "checkmark.circle.fill")
                                         .font(.caption2)
                                         .foregroundStyle(.green)
+                                        .help("Installed")
                                 }
                             }
                             Text(project.description)
@@ -204,13 +193,14 @@ public struct ResourceBrowserSheet: View {
                                         .foregroundStyle(.tertiary)
                                         .lineLimit(1)
                                 }
-                                Label(project.downloads.formatted(.number.notation(.compactName)), systemImage: "arrow.down.circle")
+                                Text(project.downloads.formatted(.number.notation(.compactName)))
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
                         }
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
                     .tag(project)
                 }
                 .scrollEdgeEffectStyle(.soft, for: .top)
@@ -224,7 +214,6 @@ public struct ResourceBrowserSheet: View {
     private var detailPane: some View {
         VStack(spacing: 0) {
             if let project = detailedProject ?? selectedProject {
-                // Header with Icon, Title, Version Picker & Install Action
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 14) {
                         AsyncImage(url: project.iconURL) { phase in
@@ -233,25 +222,22 @@ public struct ResourceBrowserSheet: View {
                             } else {
                                 RoundedRectangle(cornerRadius: 12)
                                     .fill(.quaternary)
-                                    .overlay(Image(systemName: "shippingbox.fill").font(.title2).foregroundStyle(.secondary))
+                                    .overlay(Image(systemName: "shippingbox").font(.title2).foregroundStyle(.secondary))
                             }
                         }
-                        .frame(width: 60, height: 60)
-                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 8) {
                                 Text(project.title)
-                                    .font(.title2.weight(.bold))
+                                    .font(.title2.weight(.semibold))
                                     .lineLimit(1)
                                 if installedProjectIDs.contains(project.id) {
                                     Label("Installed", systemImage: "checkmark.circle.fill")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.caption.weight(.medium))
                                         .foregroundStyle(.green)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(.green.opacity(0.15), in: Capsule())
+                                        .fixedSize()
                                 }
                             }
                             Text(project.description)
@@ -259,12 +245,12 @@ public struct ResourceBrowserSheet: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
 
-                            HStack(spacing: 10) {
-                                Label("\(project.downloads.formatted(.number.notation(.compactName))) downloads", systemImage: "arrow.down.circle")
-                                    .font(.caption)
+                            HStack(spacing: 12) {
+                                Text("\(project.downloads.formatted(.number.notation(.compactName))) downloads")
+                                    .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                                 if !project.author.isEmpty {
-                                    Text("by \(project.author)")
+                                    Text(project.author)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -279,26 +265,25 @@ public struct ResourceBrowserSheet: View {
                         Spacer()
                     }
 
-                    // Version Selector + Install Action Row
                     HStack(spacing: 10) {
                         if isLoadingDetails && versions.isEmpty {
                             ProgressView().controlSize(.small)
-                            Text("Loading compatible versions…")
+                            Text("Loading versions…")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else if versions.isEmpty {
-                            Text("No compatible versions for MC \(instance.minecraftVersion) (\(instance.modLoader.displayName))")
+                            Text("No compatible versions for \(instance.minecraftVersion)")
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         } else {
                             Picker("Version", selection: $selectedVersionID) {
                                 ForEach(versions.prefix(30)) { v in
-                                    Text("\(v.name) · \(v.fileName)")
+                                    Text(v.name.isEmpty ? v.fileName : v.name)
                                         .tag(Optional(v.id))
                                 }
                             }
                             .labelsHidden()
-                            .frame(maxWidth: 380)
+                            .frame(maxWidth: 360)
                         }
 
                         Spacer()
@@ -310,14 +295,14 @@ public struct ResourceBrowserSheet: View {
                                 ProgressView().controlSize(.small)
                                     .padding(.horizontal, 12)
                             } else {
-                                Label(installedProjectIDs.contains(project.id) ? "Reinstall" : "Install", systemImage: "arrow.down.circle.fill")
+                                Label(installedProjectIDs.contains(project.id) ? "Reinstall" : "Install", systemImage: "arrow.down.circle")
                             }
                         }
                         .buttonStyle(.glassProminent)
+                        .fixedSize()
                         .disabled(isInstalling || selectedVersionID == nil)
                     }
 
-                    // Optional Gallery Strip
                     if !project.galleryURLs.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 10) {
@@ -331,7 +316,6 @@ public struct ResourceBrowserSheet: View {
                                     }
                                     .frame(width: 148, height: 84)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.1), lineWidth: 1))
                                     .onTapGesture { previewImageURL = url }
                                 }
                             }
@@ -342,7 +326,6 @@ public struct ResourceBrowserSheet: View {
 
                 Divider()
 
-                // Native WKWebView Markdown + HTML + Remote Images Description
                 if let body = project.bodyMarkdown, !body.isEmpty {
                     RichDescriptionWebView(bodyText: body, isHTML: project.bodyIsHTML)
                         .padding(.horizontal, 14)
@@ -352,13 +335,13 @@ public struct ResourceBrowserSheet: View {
                     ProgressView("Loading description…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ContentUnavailableView("No Extended Description", systemImage: "doc.text", description: Text(project.description))
+                    ContentUnavailableView("No Description", systemImage: "doc.text", description: Text(project.description))
                 }
             } else {
                 ContentUnavailableView(
                     "Browse \(kind.displayName)",
                     systemImage: "arrow.down.circle",
-                    description: Text("Select a project on the left to inspect its description, screenshots, and compatible versions.")
+                    description: Text("Select a project to view its description and install compatible versions.")
                 )
             }
 
@@ -371,7 +354,7 @@ public struct ResourceBrowserSheet: View {
                         .foregroundStyle(.red)
                         .lineLimit(1)
                 } else if !installStatus.isEmpty {
-                    Label(installStatus, systemImage: "checkmark.circle.fill")
+                    Text(installStatus)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -439,7 +422,6 @@ public struct ResourceBrowserSheet: View {
                 async let detail = model.modrinthClient.fetchProject(idOrSlug: project.id, token: model.settings.customModrinthToken)
                 async let vers = model.modrinthClient.fetchVersions(projectID: project.id, mcVersion: mcVer, loader: loader, token: model.settings.customModrinthToken)
                 if let loaded = try? await detail {
-                    // Preserve author from search result when detail endpoint omits author
                     detailedProject = RemoteProject(
                         id: loaded.id,
                         provider: loaded.provider,

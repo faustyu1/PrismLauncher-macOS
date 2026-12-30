@@ -6,7 +6,7 @@ public struct BlockedModsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State public var items: [BlockedModItem]
     @State private var scanDirectory: URL
-    @State private var statusText: String = "Download blocked mods in your browser, then click Scan Downloads."
+    @State private var statusText: String = ""
     public var onResolved: () -> Void
 
     public init(items: [BlockedModItem], onResolved: @escaping () -> Void = {}) {
@@ -22,12 +22,12 @@ public struct BlockedModsSheet: View {
 
     public var body: some View {
         VStack(spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Manual Download Required (CurseForge)")
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Manual Downloads Required")
                         .font(.title3.weight(.semibold))
-                    Text("Some CurseForge authors disable third-party downloads. Open their links and save the JARs into Downloads.")
-                        .font(.caption)
+                    Text("Open each page in your browser, save the files to Downloads, then scan.")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -37,19 +37,20 @@ public struct BlockedModsSheet: View {
                     }
                 }
                 .buttonStyle(.glass)
+                .fixedSize()
             }
 
             List($items) { $item in
-                HStack {
-                    Image(systemName: item.resolvedFileURL != nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(item.resolvedFileURL != nil ? .green : .orange)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).font(.callout.weight(.semibold))
+                HStack(spacing: 10) {
+                    Image(systemName: item.resolvedFileURL != nil ? "checkmark.circle.fill" : "arrow.down.circle")
+                        .foregroundStyle(item.resolvedFileURL != nil ? .green : .secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name).font(.callout.weight(.medium))
                         Text(item.fileName).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if item.resolvedFileURL != nil {
-                        Text("Added").font(.caption.weight(.medium)).foregroundStyle(.green)
+                        Text("Added").font(.caption).foregroundStyle(.green)
                     } else {
                         Button("Open Page") {
                             NSWorkspace.shared.open(item.websiteURL)
@@ -57,19 +58,33 @@ public struct BlockedModsSheet: View {
                         .buttonStyle(.glass)
                     }
                 }
+                .padding(.vertical, 2)
             }
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            HStack {
-                Text(statusText).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Scan Downloads") { scanDownloads() }
-                    .buttonStyle(.glass)
-                Button(remainingCount == 0 ? "Finish" : "Close") {
-                    onResolved()
-                    dismiss()
+            HStack(spacing: 8) {
+                if !statusText.isEmpty {
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.glassProminent)
+                Spacer()
+                if remainingCount > 0 {
+                    Button("Close") {
+                        onResolved()
+                        dismiss()
+                    }
+                    .buttonStyle(.glass)
+                    Button("Scan Downloads") { scanDownloads() }
+                        .buttonStyle(.glassProminent)
+                } else {
+                    Button("Done") {
+                        onResolved()
+                        dismiss()
+                    }
+                    .buttonStyle(.glassProminent)
+                }
             }
         }
         .padding(18)
@@ -79,7 +94,7 @@ public struct BlockedModsSheet: View {
     private func scanDownloads() {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: scanDirectory, includingPropertiesForKeys: nil) else {
-            statusText = "Could not read \(scanDirectory.path). Grant Downloads access in System Settings."
+            statusText = "Could not read Downloads. Grant folder access in System Settings."
             return
         }
         var foundCount = 0
@@ -95,6 +110,6 @@ public struct BlockedModsSheet: View {
                 }
             }
         }
-        statusText = foundCount > 0 ? "Copied \(foundCount) downloaded file(s) into instance." : "No matching JARs found yet in \(scanDirectory.lastPathComponent)."
+        statusText = foundCount > 0 ? "Added \(foundCount) file(s)." : "No matching files found in Downloads."
     }
 }

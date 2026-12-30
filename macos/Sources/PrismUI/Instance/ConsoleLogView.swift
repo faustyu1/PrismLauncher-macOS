@@ -43,7 +43,8 @@ public struct ConsoleLogView: View {
             Divider()
             bottomStatusBar
         }
-        .navigationTitle("Console — \(instance?.name ?? instanceID)")
+        .navigationTitle(instance?.name ?? instanceID)
+        .navigationSubtitle("Console")
     }
 
     private var topControlBar: some View {
@@ -62,8 +63,8 @@ public struct ConsoleLogView: View {
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(active ? color(for: level).opacity(0.2) : Color.clear, in: Capsule())
-                            .foregroundStyle(active ? color(for: level) : .secondary)
+                            .background(active ? filterTint(for: level).opacity(0.18) : Color.clear, in: Capsule())
+                            .foregroundStyle(active ? filterTint(for: level) : .secondary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -73,20 +74,21 @@ public struct ConsoleLogView: View {
 
             TextField("Filter logs…", text: $searchText)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
+                .frame(width: 220)
 
             Toggle("Auto-scroll", isOn: $autoScroll)
                 .toggleStyle(.checkbox)
                 .font(.caption)
+                .fixedSize()
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
     }
 
     private var logStreamArea: some View {
         ScrollViewReader { proxy in
-            ScrollView([.vertical, .horizontal]) {
-                LazyVStack(alignment: .leading, spacing: 2) {
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 3) {
                     ForEach(filteredLogs) { entry in
                         Text(entry.formattedLine)
                             .font(.system(size: 11.5, design: .monospaced))
@@ -96,7 +98,7 @@ public struct ConsoleLogView: View {
                             .id(entry.id)
                     }
                 }
-                .padding(12)
+                .padding(14)
             }
             .background(Color(nsColor: .textBackgroundColor))
             .onChange(of: session.logs.count) { _, _ in
@@ -110,7 +112,7 @@ public struct ConsoleLogView: View {
     private var bottomStatusBar: some View {
         HStack(spacing: 10) {
             Text("\(filteredLogs.count) lines")
-                .font(.caption)
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
 
             if let uploadedURL {
@@ -120,6 +122,7 @@ public struct ConsoleLogView: View {
                 Text(uploadError)
                     .font(.caption)
                     .foregroundStyle(.red)
+                    .lineLimit(1)
             }
 
             Spacer()
@@ -151,7 +154,7 @@ public struct ConsoleLogView: View {
                 Button(role: .destructive) {
                     model.kill(instanceID: instanceID)
                 } label: {
-                    Label("Kill", systemImage: "stop.fill")
+                    Label("Stop", systemImage: "stop.fill")
                 }
                 .buttonStyle(.glassProminent)
                 .tint(.red)
@@ -168,14 +171,22 @@ public struct ConsoleLogView: View {
         .padding(.vertical, 10)
     }
 
+    private func filterTint(for level: LogLevel) -> Color {
+        switch level {
+        case .warning: return .orange
+        case .error, .fatal: return .red
+        default: return .primary
+        }
+    }
+
     private func color(for level: LogLevel) -> Color {
         switch level {
-        case .launcher: return .blue
+        case .launcher: return .accentColor
         case .trace, .debug: return .secondary
         case .info, .message: return .primary
         case .warning: return .orange
         case .error: return .red
-        case .fatal: return Color(red: 0.9, green: 0.1, blue: 0.2)
+        case .fatal: return Color(red: 0.9, green: 0.15, blue: 0.2)
         }
     }
 

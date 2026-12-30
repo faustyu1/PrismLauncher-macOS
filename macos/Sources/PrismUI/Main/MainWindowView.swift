@@ -78,8 +78,8 @@ public struct MainWindowView: View {
             list = list.filter { $0.group == groupName }
         }
 
-        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
             list = list.filter {
                 $0.name.localizedCaseInsensitiveContains(query)
                 || $0.minecraftVersion.localizedCaseInsensitiveContains(query)
@@ -123,11 +123,8 @@ public struct MainWindowView: View {
             ZStack(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if let spotlight = selectedInstance, !filteredInstances.isEmpty {
-                        selectedInstanceHeroBanner(spotlight)
+                        selectedInstanceHeader(spotlight)
                         Divider()
-                    }
-                    if !model.instanceStore.allGroupNames.isEmpty {
-                        groupQuickSwitcherStrip
                     }
                     instancesLibraryBody
                 }
@@ -135,8 +132,8 @@ public struct MainWindowView: View {
             }
             .overlay {
                 if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 3, dash: [8, 6]))
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
                         .padding(10)
                         .allowsHitTesting(false)
                 }
@@ -166,7 +163,7 @@ public struct MainWindowView: View {
                     Label("New Instance", systemImage: "plus")
                 }
                 .keyboardShortcut("n", modifiers: .command)
-                .help("Create or import a Minecraft instance (⌘N)")
+                .help("Create or import an instance (⌘N)")
 
                 Picker("Layout", selection: $layoutMode) {
                     Image(systemName: "square.grid.2x2").tag(InstanceLayoutMode.grid)
@@ -247,7 +244,7 @@ public struct MainWindowView: View {
             get: { newGroupSheetInstanceID != nil },
             set: { if !$0 { newGroupSheetInstanceID = nil } }
         )) {
-            TextField("Group Name (empty to ungroup)", text: $newGroupName)
+            TextField("Group Name", text: $newGroupName)
             Button("Cancel", role: .cancel) { newGroupSheetInstanceID = nil }
             Button("Save") {
                 if let id = newGroupSheetInstanceID {
@@ -272,14 +269,12 @@ public struct MainWindowView: View {
         }
     }
 
-    // MARK: - Selected Instance Hero Stage (Top Spotlight)
+    // MARK: - Selected Instance Header
 
-    private func selectedInstanceHeroBanner(_ inst: MinecraftInstance) -> some View {
+    private func selectedInstanceHeader(_ inst: MinecraftInstance) -> some View {
         let session = model.launchCoordinator.session(for: inst.id)
-        let loaderAccent = LoaderBadgePill(loader: inst.modLoader).color
-        let subtitleParts = buildHeroMetadataParts(for: inst)
 
-        return HStack(spacing: 18) {
+        return HStack(spacing: 16) {
             Button {
                 showIconPicker = true
             } label: {
@@ -287,11 +282,11 @@ public struct MainWindowView: View {
                     iconKey: inst.iconKey,
                     loader: inst.modLoader,
                     iconsDir: model.paths.iconsDir,
-                    size: 72
+                    size: 56
                 )
             }
             .buttonStyle(.plain)
-            .help("Click to change instance icon")
+            .help("Change instance icon")
             .popover(isPresented: $showIconPicker, arrowEdge: .bottom) {
                 InstanceIconPickerPopover(
                     iconsDir: model.paths.iconsDir,
@@ -304,53 +299,60 @@ public struct MainWindowView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(inst.name)
-                        .font(.title2.weight(.bold))
+                        .font(.title2.weight(.semibold))
                         .lineLimit(1)
+                        .truncationMode(.tail)
 
                     if session.isRunning {
-                        HStack(spacing: 5) {
-                            Circle().fill(.green).frame(width: 7, height: 7)
-                            Text("Running")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.green)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(.green.opacity(0.15), in: Capsule())
+                        Label("Running", systemImage: "circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.green)
+                            .fixedSize()
                     }
                 }
 
-                HStack(spacing: 8) {
-                    LoaderBadgePill(loader: inst.modLoader)
-                    ForEach(subtitleParts, id: \.self) { part in
-                        Text(part)
-                            .font(.callout)
+                HStack(spacing: 12) {
+                    if !inst.minecraftVersion.isEmpty {
+                        Text(inst.minecraftVersion)
+                            .font(.callout.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    LoaderBadgePill(loader: inst.modLoader)
+                    if inst.totalTimePlayed >= 60 {
+                        Text(PlaytimeFormatter.format(inst.totalTimePlayed))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
+            .layoutPriority(1)
 
-            Spacer(minLength: 16)
+            Spacer(minLength: 12)
 
-            // Liquid Glass Action Cluster
-            GlassEffectContainer(spacing: 10) {
+            GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
                     if case .preparing(let stage, let progress) = session.state {
-                        HStack(spacing: 10) {
-                            ProgressView(value: progress).frame(width: 84)
-                            Text(stage).font(.caption).lineLimit(1).frame(maxWidth: 160)
-                            Button(role: .destructive) {
+                        HStack(spacing: 8) {
+                            ProgressView(value: progress).frame(width: 72)
+                            Text(stage).font(.caption).lineLimit(1).frame(maxWidth: 140)
+                            Button {
                                 model.kill(instanceID: inst.id)
                             } label: {
-                                Image(systemName: "xmark.circle.fill")
+                                Image(systemName: "xmark")
+                                    .font(.caption.weight(.semibold))
                             }
                             .buttonStyle(.plain)
+                            .help("Cancel launch")
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
                         .adaptiveGlass(.regular.interactive(), in: Capsule())
                         .glassEffectID("hero-play", in: glassNamespace)
                     } else if session.isRunning {
@@ -358,21 +360,23 @@ public struct MainWindowView: View {
                             model.kill(instanceID: inst.id)
                         } label: {
                             Label("Stop", systemImage: "stop.fill")
-                                .padding(.horizontal, 6)
+                                .padding(.horizontal, 4)
                         }
                         .buttonStyle(.glassProminent)
                         .tint(.red)
                         .controlSize(.large)
+                        .fixedSize()
                         .glassEffectID("hero-play", in: glassNamespace)
                     } else {
                         Button {
                             model.launch(instance: inst, mode: .normal)
                         } label: {
                             Label("Play", systemImage: "play.fill")
-                                .padding(.horizontal, 8)
+                                .padding(.horizontal, 6)
                         }
                         .buttonStyle(.glassProminent)
                         .controlSize(.large)
+                        .fixedSize()
                         .keyboardShortcut("r", modifiers: .command)
                         .glassEffectID("hero-play", in: glassNamespace)
                     }
@@ -384,6 +388,7 @@ public struct MainWindowView: View {
                     }
                     .buttonStyle(.glass)
                     .controlSize(.large)
+                    .fixedSize()
                     .keyboardShortcut("i", modifiers: .command)
                     .help("Edit mods, worlds, versions, and settings (⌘I)")
 
@@ -394,7 +399,8 @@ public struct MainWindowView: View {
                     }
                     .buttonStyle(.glass)
                     .controlSize(.large)
-                    .help("Open live console log")
+                    .fixedSize()
+                    .help("Console")
 
                     Button {
                         NSWorkspace.shared.open(inst.gameRoot)
@@ -403,7 +409,8 @@ public struct MainWindowView: View {
                     }
                     .buttonStyle(.glass)
                     .controlSize(.large)
-                    .help("Open Minecraft folder in Finder")
+                    .fixedSize()
+                    .help("Open Minecraft Folder")
 
                     Menu {
                         Button("Launch Offline") { model.launch(instance: inst, mode: .offline) }
@@ -439,55 +446,37 @@ public struct MainWindowView: View {
                 }
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 18)
-        .background {
-            LinearGradient(
-                colors: [loaderAccent.opacity(0.13), loaderAccent.opacity(0.03), .clear],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .backgroundExtensionEffect()
-        }
-    }
-
-    private func buildHeroMetadataParts(for inst: MinecraftInstance) -> [String] {
-        var parts: [String] = []
-        if !inst.minecraftVersion.isEmpty {
-            parts.append("Minecraft \(inst.minecraftVersion)")
-        }
-        if inst.totalTimePlayed >= 60 {
-            parts.append(PlaytimeFormatter.format(inst.totalTimePlayed))
-        }
-        if let group = inst.group, !group.isEmpty {
-            parts.append(group)
-        }
-        return parts
+        .padding(.horizontal, 22)
+        .padding(.vertical, 14)
     }
 
     // MARK: - Sidebar
 
     private var sidebarContent: some View {
-        List(selection: $sidebarFilter) {
+        let runningCount = model.launchCoordinator.runningInstanceIDs.count
+
+        return List(selection: $sidebarFilter) {
             Section("Library") {
                 Label("All Instances", systemImage: "square.grid.2x2")
-                    .badge(model.instanceStore.instances.count)
                     .tag(SidebarFilter.all)
 
                 Label("Recently Played", systemImage: "clock")
                     .tag(SidebarFilter.recent)
 
-                Label("Running", systemImage: "play.circle.fill")
-                    .badge(model.launchCoordinator.runningInstanceIDs.count)
-                    .tag(SidebarFilter.running)
+                if runningCount > 0 {
+                    Label("Running", systemImage: "play.circle")
+                        .badge(runningCount)
+                        .tag(SidebarFilter.running)
+                } else {
+                    Label("Running", systemImage: "play.circle")
+                        .tag(SidebarFilter.running)
+                }
             }
 
             if !model.instanceStore.allGroupNames.isEmpty {
                 Section("Groups") {
                     ForEach(model.instanceStore.allGroupNames, id: \.self) { groupName in
-                        let count = model.instanceStore.instances.filter { $0.group == groupName }.count
                         Label(groupName, systemImage: "folder")
-                            .badge(count)
                             .tag(SidebarFilter.group(groupName))
                             .contextMenu {
                                 Button("Delete Group", role: .destructive) {
@@ -515,53 +504,12 @@ public struct MainWindowView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 215, ideal: 230, max: 280)
+        .navigationSplitViewColumnWidth(min: 205, ideal: 220, max: 270)
         .navigationTitle(PrismBuildInfo.appName)
         .safeAreaInset(edge: .bottom) {
             accountFooterCard
                 .padding(10)
         }
-    }
-
-    private var groupQuickSwitcherStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    filterChip(title: "All", count: model.instanceStore.instances.count, filter: .all)
-                    filterChip(title: "Recent", count: nil, filter: .recent)
-                    ForEach(model.instanceStore.allGroupNames, id: \.self) { groupName in
-                        let cnt = model.instanceStore.instances.filter { $0.group == groupName }.count
-                        filterChip(title: groupName, count: cnt, filter: .group(groupName))
-                    }
-                }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 10)
-            }
-        }
-    }
-
-    private func filterChip(title: String, count: Int?, filter: SidebarFilter) -> some View {
-        let isActive = (sidebarFilter ?? .all) == filter
-        return Button {
-            sidebarFilter = filter
-        } label: {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.caption.weight(isActive ? .semibold : .medium))
-                if let count {
-                    Text("\(count)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(isActive ? .primary : .secondary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-        }
-        .buttonStyle(.plain)
-        .adaptiveGlass(
-            isActive ? .regular.tint(.accentColor.opacity(0.28)).interactive() : .regular.interactive(),
-            in: Capsule()
-        )
     }
 
     private var accountFooterCard: some View {
@@ -597,20 +545,20 @@ public struct MainWindowView: View {
         .accessibilityLabel("Active Minecraft Account")
     }
 
-    // MARK: - Instances Library Body (Clean Borderless Launchpad Grid / Compact List)
+    // MARK: - Instances Library Body
 
     @ViewBuilder
     private var instancesLibraryBody: some View {
         if filteredInstances.isEmpty {
             ContentUnavailableView {
                 Label(
-                    searchText.isEmpty ? "No Instances Yet" : "No Matching Instances",
+                    searchText.isEmpty ? "No Instances" : "No Matching Instances",
                     systemImage: searchText.isEmpty ? "cube.transparent" : "magnifyingglass"
                 )
             } description: {
                 Text(searchText.isEmpty
-                     ? "Create a Vanilla, Fabric, NeoForge, Forge, or Quilt instance — or drag a .mrpack / .zip archive here."
-                     : "Try another search query or switch groups.")
+                     ? "Create an instance or drop a .mrpack or .zip archive here."
+                     : "Try a different search term or group.")
             } actions: {
                 if searchText.isEmpty {
                     Button("Create Instance") {
@@ -627,7 +575,7 @@ public struct MainWindowView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if layoutMode == .grid {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 128, maximum: 152), spacing: 12)], spacing: 18) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 124, maximum: 148), spacing: 12)], spacing: 16) {
                     ForEach(filteredInstances) { inst in
                         InstanceIconTile(
                             instance: inst,
@@ -651,29 +599,34 @@ public struct MainWindowView: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 18)
-                .padding(.bottom, 84)
+                .padding(.bottom, 76)
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .scrollEdgeEffectStyle(.soft, for: .bottom)
         } else {
             List(filteredInstances, selection: $selectedInstanceID) { inst in
                 HStack(spacing: 12) {
-                    InstanceArtworkView(iconKey: inst.iconKey, loader: inst.modLoader, iconsDir: model.paths.iconsDir, size: 34)
+                    InstanceArtworkView(iconKey: inst.iconKey, loader: inst.modLoader, iconsDir: model.paths.iconsDir, size: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(inst.name)
                             .font(.body.weight(.medium))
-                        HStack(spacing: 6) {
+                            .lineLimit(1)
+                        HStack(spacing: 8) {
                             if !inst.minecraftVersion.isEmpty && inst.minecraftVersion != inst.name {
                                 Text(inst.minecraftVersion)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            if inst.modLoader != .vanilla {
+                                Text(inst.modLoader.displayName)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            LoaderBadgePill(loader: inst.modLoader)
                         }
                     }
                     Spacer()
                     if model.launchCoordinator.session(for: inst.id).isRunning {
-                        Label("Running", systemImage: "circle.fill")
+                        Text("Running")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.green)
                     } else if inst.totalTimePlayed >= 60 {
@@ -683,6 +636,7 @@ public struct MainWindowView: View {
                     }
                 }
                 .padding(.vertical, 3)
+                .contentShape(Rectangle())
                 .tag(inst.id)
                 .contextMenu { instanceContextMenu(for: inst) }
             }
@@ -765,16 +719,16 @@ public struct MainWindowView: View {
                     Divider()
 
                     VStack(alignment: .leading, spacing: 6) {
-                        InspectorActionRow(title: "Edit Mods & Settings", icon: "slider.horizontal.3") {
+                        InspectorActionRow(title: "Edit Instance", icon: "slider.horizontal.3") {
                             openWorkspace(for: inst.id)
                         }
-                        InspectorActionRow(title: "Open Console Log", icon: "terminal") {
+                        InspectorActionRow(title: "Open Console", icon: "terminal") {
                             openWindow(id: "console", value: inst.id)
                         }
                         InspectorActionRow(title: "Open Minecraft Folder", icon: "folder") {
                             NSWorkspace.shared.open(inst.gameRoot)
                         }
-                        InspectorActionRow(title: "Export Instance .zip", icon: "square.and.arrow.up") {
+                        InspectorActionRow(title: "Export .zip", icon: "square.and.arrow.up") {
                             exportInstance(inst)
                         }
                     }
@@ -786,7 +740,7 @@ public struct MainWindowView: View {
             ContentUnavailableView(
                 "No Selection",
                 systemImage: "sidebar.right",
-                description: Text("Select an instance to inspect its details.")
+                description: Text("Select an instance to view its details.")
             )
         }
     }
@@ -810,9 +764,15 @@ public struct MainWindowView: View {
                             } else {
                                 ProgressView().controlSize(.small)
                             }
-                            Text("\(bg.title)\(bg.detail.isEmpty ? "" : " · \(bg.detail)")")
+                            Text(bg.title)
                                 .font(.caption.weight(.medium))
                                 .lineLimit(1)
+                            if !bg.detail.isEmpty {
+                                Text(bg.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -827,7 +787,7 @@ public struct MainWindowView: View {
                             }
                         } label: {
                             Label("\(runningIDs.count) Running", systemImage: "play.circle.fill")
-                                .font(.caption.weight(.semibold))
+                                .font(.caption.weight(.medium))
                                 .foregroundStyle(.green)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
@@ -895,7 +855,7 @@ public struct MainWindowView: View {
     }
 }
 
-/// Clean, borderless macOS App-Icon style tile (replaces boxy uniform SaaS cards).
+/// Clean macOS Finder-style icon tile with zero selection font-weight shift and zero decorative chrome.
 private struct InstanceIconTile: View {
     let instance: MinecraftInstance
     let iconsDir: URL
@@ -909,17 +869,10 @@ private struct InstanceIconTile: View {
         return false
     }
 
-    private var compactSubtitle: String {
-        let ver = instance.minecraftVersion
-        let loader = instance.modLoader.displayName
-        // Avoid repeating "1.21.4" under a card already named "1.21.4"
-        if ver.isEmpty || instance.name.trimmingCharacters(in: .whitespacesIgnoreCase) == ver {
-            return loader
-        }
-        if instance.modLoader == .vanilla {
-            return ver
-        }
-        return "\(ver) · \(loader)"
+    private var showVersionInSubtitle: Bool {
+        let ver = instance.minecraftVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ver.isEmpty else { return false }
+        return instance.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(ver) != .orderedSame
     }
 
     var body: some View {
@@ -929,13 +882,13 @@ private struct InstanceIconTile: View {
                     iconKey: instance.iconKey,
                     loader: instance.modLoader,
                     iconsDir: iconsDir,
-                    size: 68
+                    size: 64
                 )
 
                 if isRunning {
                     Circle()
                         .fill(.green)
-                        .frame(width: 12, height: 12)
+                        .frame(width: 11, height: 11)
                         .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
                         .offset(x: 3, y: 3)
                 } else if isHovering {
@@ -943,32 +896,36 @@ private struct InstanceIconTile: View {
                         Image(systemName: "play.fill")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 22, height: 22)
                             .background(Color.accentColor, in: Circle())
-                            .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
                     }
                     .buttonStyle(.plain)
-                    .offset(x: 6, y: 6)
+                    .offset(x: 5, y: 5)
                     .help("Launch \(instance.name)")
                 }
             }
             .padding(.top, 4)
 
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 Text(instance.name)
-                    .font(.callout.weight(isSelected ? .semibold : .medium))
+                    .font(.callout.weight(.medium))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.primary)
 
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(LoaderBadgePill(loader: instance.modLoader).color)
-                        .frame(width: 5, height: 5)
-                    Text(compactSubtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                HStack(spacing: 5) {
+                    if showVersionInSubtitle {
+                        Text(instance.minecraftVersion)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if instance.modLoader != .vanilla || !showVersionInSubtitle {
+                        Text(instance.modLoader.displayName)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
                 }
             }
         }
@@ -976,25 +933,14 @@ private struct InstanceIconTile: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .top)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.18) : (isHovering ? Color.primary.opacity(0.06) : Color.clear))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.18) : (isHovering ? Color.primary.opacity(0.05) : Color.clear))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(isSelected ? Color.accentColor.opacity(0.65) : Color.clear, lineWidth: 1.5)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onHover { isHovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(instance.name), Minecraft \(instance.minecraftVersion), \(instance.modLoader.displayName)")
     }
-}
-
-private extension String {
-    func trimmingCharacters(in _: CharacterSetAlias) -> String {
-        trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    enum CharacterSetAlias { case whitespacesIgnoreCase }
 }
 
 private struct InstanceIconPickerPopover: View {
@@ -1008,7 +954,7 @@ private struct InstanceIconPickerPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Choose Instance Icon")
+            Text("Choose Icon")
                 .font(.headline)
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 52, maximum: 60), spacing: 10)], spacing: 10) {
@@ -1017,7 +963,7 @@ private struct InstanceIconPickerPopover: View {
                             onSelect(item.key)
                         } label: {
                             VStack(spacing: 4) {
-                                InstanceArtworkView(iconKey: item.key, loader: .vanilla, iconsDir: iconsDir, size: 42)
+                                InstanceArtworkView(iconKey: item.key, loader: .vanilla, iconsDir: iconsDir, size: 40)
                                 Text(item.key)
                                     .font(.system(size: 9))
                                     .foregroundStyle(.secondary)
@@ -1042,25 +988,24 @@ private struct InstanceIconPickerPopover: View {
 private struct InspectorActionRow: View {
     let title: String
     let icon: String
-    var isDestructive: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
+                    .foregroundStyle(.secondary)
                     .frame(width: 18)
                 Text(title)
                 Spacer()
             }
             .font(.callout)
-            .foregroundStyle(isDestructive ? Color.red : Color.primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -1096,7 +1041,7 @@ public struct QuickProfileSwitcherSheet: View {
                 Image(systemName: "magnifyingglass")
                     .font(.title3)
                     .foregroundStyle(.secondary)
-                TextField("Jump to or launch an instance…", text: $query)
+                TextField("Jump to instance…", text: $query)
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .onSubmit {
@@ -1105,7 +1050,7 @@ public struct QuickProfileSwitcherSheet: View {
                             dismiss()
                         }
                     }
-                Button("Esc") { dismiss() }
+                Button("Close") { dismiss() }
                     .buttonStyle(.glass)
                     .controlSize(.small)
             }
@@ -1114,43 +1059,54 @@ public struct QuickProfileSwitcherSheet: View {
             Divider()
 
             if matches.isEmpty {
-                ContentUnavailableView("No Matching Profiles", systemImage: "magnifyingglass")
+                ContentUnavailableView("No Matching Instances", systemImage: "magnifyingglass")
                     .frame(height: 260)
             } else {
                 List(matches, selection: $selectedID) { inst in
                     HStack(spacing: 12) {
-                        InstanceArtworkView(iconKey: inst.iconKey, loader: inst.modLoader, iconsDir: model.paths.iconsDir, size: 36)
+                        InstanceArtworkView(iconKey: inst.iconKey, loader: inst.modLoader, iconsDir: model.paths.iconsDir, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(inst.name).font(.body.weight(.semibold))
-                            HStack(spacing: 6) {
-                                Text("MC \(inst.minecraftVersion)").font(.caption).foregroundStyle(.secondary)
-                                LoaderBadgePill(loader: inst.modLoader)
+                            Text(inst.name)
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
+                            HStack(spacing: 8) {
+                                Text(inst.minecraftVersion)
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                if inst.modLoader != .vanilla {
+                                    Text(inst.modLoader.displayName)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 if let grp = inst.group {
-                                    Text(grp).font(.caption2).foregroundStyle(.tertiary)
+                                    Text(grp)
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
                                 }
                             }
                         }
                         Spacer()
-                        Button("Select") {
-                            onPick(inst, false)
-                            dismiss()
-                        }
-                        .buttonStyle(.glass)
                         Button {
                             onPick(inst, true)
                             dismiss()
                         } label: {
                             Label("Play", systemImage: "play.fill")
                         }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.glass)
+                        .fixedSize()
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        onPick(inst, false)
+                        dismiss()
+                    }
                     .tag(inst.id)
                 }
                 .frame(height: 300)
             }
         }
-        .frame(width: 560)
+        .frame(width: 540)
         .onAppear { selectedID = matches.first?.id }
     }
 }
@@ -1170,7 +1126,7 @@ public struct QuickAccountsSheet: View {
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.glass)
             }
             .padding(12)
         }
