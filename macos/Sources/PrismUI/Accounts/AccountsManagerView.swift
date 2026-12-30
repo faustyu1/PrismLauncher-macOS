@@ -289,22 +289,55 @@ public struct AccountsManagerView: View {
         }
     }
 
+    private func ensureFreshAccount(_ account: MinecraftAccount, forceRefresh: Bool = false) async throws -> MinecraftAccount {
+        guard account.type == .msa else { return account }
+        let needsRefresh = forceRefresh
+            || account.ygg?.isExpired == true
+            || account.accessToken.isEmpty
+            || account.accessToken == "0"
+        guard needsRefresh else { return account }
+        let refreshed = try await model.authEngine.refreshAccount(
+            account,
+            fallbackClientID: model.settings.effectiveMSAClientID
+        )
+        try model.accountStore.upsertAccount(refreshed, makeDefaultIfEmpty: false)
+        return refreshed
+    }
+
+    private func withFreshMinecraftToken<T>(
+        for account: MinecraftAccount,
+        operation: (MinecraftAccount) async throws -> T
+    ) async throws -> (MinecraftAccount, T) {
+        let current = try await ensureFreshAccount(account, forceRefresh: false)
+        do {
+            let result = try await operation(current)
+            return (current, result)
+        } catch AuthEngineError.httpError(401, _) where account.type == .msa {
+            let refreshed = try await ensureFreshAccount(current, forceRefresh: true)
+            let result = try await operation(refreshed)
+            return (refreshed, result)
+        }
+    }
+
     private func pickAndUploadSkin(for account: MinecraftAccount) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png]
         guard panel.runModal() == .OK, let url = panel.url, let pngData = try? Data(contentsOf: url) else { return }
         isUploadingSkin = true
         errorMessage = nil
+        let variant = isSlimPreview ? "slim" : "classic"
         Task {
             defer { isUploadingSkin = false }
             do {
-                try await model.authEngine.uploadSkin(
-                    mcAccessToken: account.accessToken,
-                    pngData: pngData,
-                    variant: isSlimPreview ? "slim" : "classic"
-                )
-                let updatedProfile = try await model.authEngine.fetchProfile(mcAccessToken: account.accessToken)
-                var updated = account
+                let (freshAccount, updatedProfile) = try await withFreshMinecraftToken(for: account) { acc in
+                    try await model.authEngine.uploadSkin(
+                        mcAccessToken: acc.accessToken,
+                        pngData: pngData,
+                        variant: variant
+                    )
+                    return try await model.authEngine.fetchProfile(mcAccessToken: acc.accessToken)
+                }
+                var updated = freshAccount
                 updated.profile = updatedProfile
                 try model.accountStore.upsertAccount(updated, makeDefaultIfEmpty: false)
             } catch {
@@ -314,10 +347,13 @@ public struct AccountsManagerView: View {
     }
 
     private func updateCape(for account: MinecraftAccount, capeID: String?) {
+        errorMessage = nil
         Task {
             do {
-                try await model.authEngine.setActiveCape(mcAccessToken: account.accessToken, capeID: capeID)
-                var updated = account
+                let (freshAccount, _) = try await withFreshMinecraftToken(for: account) { acc in
+                    try await model.authEngine.setActiveCape(mcAccessToken: acc.accessToken, capeID: capeID)
+                }
+                var updated = freshAccount
                 updated.profile?.cape = capeID
                 try model.accountStore.upsertAccount(updated, makeDefaultIfEmpty: false)
             } catch {

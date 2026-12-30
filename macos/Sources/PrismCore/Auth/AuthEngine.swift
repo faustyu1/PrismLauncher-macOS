@@ -323,6 +323,8 @@ public actor AuthEngine {
         req.httpMethod = "POST"
         req.setValue("Bearer \(mcAccessToken)", forHTTPHeaderField: "Authorization")
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(PrismBuildInfo.userAgent, forHTTPHeaderField: "User-Agent")
 
         var body = Data()
         body.append(Data("--\(boundary)\r\n".utf8))
@@ -344,6 +346,8 @@ public actor AuthEngine {
     public func setActiveCape(mcAccessToken: String, capeID: String?) async throws {
         var req = URLRequest(url: URL(string: "https://api.minecraftservices.com/minecraft/profile/capes/active")!)
         req.setValue("Bearer \(mcAccessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(PrismBuildInfo.userAgent, forHTTPHeaderField: "User-Agent")
         if let capeID, !capeID.isEmpty {
             req.httpMethod = "PUT"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
